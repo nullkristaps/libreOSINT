@@ -1,8 +1,8 @@
-"""Free-text web search. No API key required.
+"""Free-text web search through official search APIs. Never scrapes search-engine result pages.
 
-Tries DuckDuckGo's HTML results first. If DuckDuckGo answers with its bot check, the transform does
-not try to get around it; it falls back to official no-key APIs instead (DuckDuckGo Instant Answer
-and Wikipedia search), which return fewer, encyclopedic results.
+With a Brave Search API key (Settings > API keys > BRAVE_SEARCH_API_KEY) it returns full web results
+from the Brave Search API. Without one, or if Brave is unavailable, it uses two free official APIs
+instead (DuckDuckGo Instant Answer and Wikipedia search), which return fewer, encyclopedic results.
 The entity value is the search query (any entity type).
 """
 
@@ -11,15 +11,12 @@ from __future__ import annotations
 import html
 import re
 import urllib.parse
-from html.parser import HTMLParser
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from osint_transform import Transform, TransformError, collection_name, http_request, main, search_query
 
-ENDPOINT = "https://html.duckduckgo.com/html/"
-LITE_ENDPOINT = "https://lite.duckduckgo.com/lite/"
-LINK_CLASSES = {"result__a", "result-link"}
-SNIPPET_CLASSES = {"result__snippet", "result-snippet"}
+BRAVE_ENDPOINT = "https://api.search.brave.com/res/v1/web/search"
+BRAVE_KEY = "BRAVE_SEARCH_API_KEY"
 MAX_RESULTS = 10
 # Results are grouped into branches (Collection entities) so a search doesn't fan out into a wall of links.
 # A category with fewer results than this links straight to the searched entity.
@@ -42,83 +39,37 @@ SOCIAL_HOSTS = (
 REFERENCE_HOSTS = ("wikipedia.org", "wikidata.org", "wikimedia.org", "britannica.com")
 
 
-class _ResultParser(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__()
-        self.results: List[Dict[str, str]] = []
-        self._field: Optional[str] = None
-        self._buf: List[str] = []
-
-    def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
-        classes = set((a.get("class") or "").split())
-        if tag == "a" and classes & LINK_CLASSES:
-            self.results.append({"url": resolve_href(a.get("href") or ""), "title": "", "snippet": ""})
-            self._start("title")
-        elif classes & SNIPPET_CLASSES and self.results:
-            self._start("snippet")
-
-    def handle_endtag(self, tag):
-        if self._field and tag in ("a", "div", "td"):
-            self.results[-1][self._field] = " ".join("".join(self._buf).split())
-            self._field = None
-
-    def handle_data(self, data):
-        if self._field:
-            self._buf.append(data)
-
-    def _start(self, field):
-        self._field = field
-        self._buf = []
+def strip_tags(text: str) -> str:
+    """Brave and Wikipedia mark matches with HTML tags; return plain text."""
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", "", text or "")).split())
 
 
-def resolve_href(href: str) -> str:
-    """DDG wraps targets as //duckduckgo.com/l/?uddg=<encoded url>."""
-    href = html.unescape(href)
-    parsed = urllib.parse.urlsplit(href)
-    target = urllib.parse.parse_qs(parsed.query).get("uddg")
-    if target:
-        return target[0]
-    return "https:" + href if href.startswith("//") else href
+def brave_error(status: int) -> str:
+    if status in (401, 403):
+        return f"the Brave Search API key was rejected (HTTP {status}); check it in Settings > API keys"
+    if status == 429:
+        return "Brave Search API rate limit or monthly quota reached (HTTP 429)"
+    return f"Brave Search API answered HTTP {status}"
 
 
-def parse_results(page: str) -> List[Dict[str, str]]:
-    p = _ResultParser()
-    p.feed(page)
-    seen = set()
+def parse_brave(doc: Dict) -> List[Dict[str, str]]:
     out = []
-    for r in p.results:
-        if r["url"].startswith("http") and r["url"] not in seen and "duckduckgo.com/y.js" not in r["url"]:
-            seen.add(r["url"])
-            out.append(r)
-    return out[:MAX_RESULTS]
+    for hit in ((doc.get("web") or {}).get("results")) or []:
+        url = hit.get("url") or ""
+        if isinstance(url, str) and url.startswith(("http://", "https://")):
+            out.append({"url": url, "title": strip_tags(hit.get("title") or url), "snippet": strip_tags(hit.get("description") or "")})
+    return dedupe(out)
 
 
-def looks_blocked(page: str) -> bool:
-    low = page.lower()
-    return "anomaly" in low and "result__a" not in low and "result-link" not in low
-
-
-def search_duckduckgo(query: str):
-    """Try DuckDuckGo's two no-JavaScript endpoints. Returns (results, provider) or (None, why_not)."""
-    why = "no response"
-    for endpoint, provider in ((ENDPOINT, "duckduckgo-html"), (LITE_ENDPOINT, "duckduckgo-lite")):
-        try:
-            resp = http_request(
-                endpoint,
-                method="POST",
-                data=urllib.parse.urlencode({"q": query}).encode(),
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-                timeout=20,
-            )
-        except TransformError as err:
-            why = str(err)
-            continue
-        page = resp.text()
-        if resp.status == 200 and not looks_blocked(page):
-            return parse_results(page), provider
-        why = f"HTTP {resp.status}" if resp.status != 200 else "blocked"
-    return None, why
+def search_brave(query: str, key: str) -> List[Dict[str, str]]:
+    url = BRAVE_ENDPOINT + "?" + urllib.parse.urlencode({"q": query, "count": MAX_RESULTS})
+    resp = http_request(url, headers={"Accept": "application/json", "X-Subscription-Token": key}, timeout=20)
+    if resp.status != 200:
+        raise TransformError(brave_error(resp.status))
+    doc = resp.json()
+    if not isinstance(doc, dict):
+        raise TransformError("Brave Search API returned an unexpected response")
+    return parse_brave(doc)
 
 
 def parse_instant_answer(doc: Dict) -> List[Dict[str, str]]:
@@ -141,7 +92,7 @@ def parse_wikipedia(doc: Dict) -> List[Dict[str, str]]:
     out = []
     for hit in ((doc.get("query") or {}).get("search")) or []:
         title = hit.get("title", "")
-        snippet = html.unescape(re.sub(r"<[^>]+>", "", hit.get("snippet", "")))
+        snippet = strip_tags(hit.get("snippet", ""))
         url = "https://en.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"))
         out.append({"url": url, "title": title, "snippet": snippet})
     return out
@@ -180,7 +131,7 @@ def search_fallback(t: Transform, query: str) -> List[Dict[str, str]]:
             t.log(f"{name}: {err}", "warn")
             failed.append(name)
     if len(failed) == len(sources):
-        raise TransformError("web search is unavailable: DuckDuckGo, its Instant Answer API and Wikipedia all failed")
+        raise TransformError("web search is unavailable: the DuckDuckGo Instant Answer and Wikipedia APIs both failed")
     return dedupe(results)
 
 
@@ -248,24 +199,35 @@ def add_results(t: Transform, query: str, results: List[Dict[str, str]]) -> None
             t.link(parent, ref, label)
 
 
+def search(t: Transform, query: str) -> Tuple[List[Dict[str, str]], str, Optional[str]]:
+    """Returns (results, provider, note). The note explains why results are limited, if they are."""
+    key = t.api_key(BRAVE_KEY)
+    if key:
+        try:
+            return search_brave(query, key), "brave-search-api", None
+        except TransformError as err:
+            t.log(f"Brave Search API: {err}; falling back to Instant Answer + Wikipedia", "warn")
+            why = f"The Brave Search API failed ({err})"
+    else:
+        why = f"No Brave Search API key is stored (Settings > API keys > {BRAVE_KEY})"
+    note = (
+        f"{why}, so only encyclopedic sources were searched. "
+        "An empty or short result list is NOT evidence that nothing exists online."
+    )
+    return search_fallback(t, query), "duckduckgo-instant-answer+wikipedia", note
+
+
 def handle(t: Transform) -> None:
     query = search_query(t)
     if not query:
         raise TransformError("empty search query")
     t.log(f"searching: {query}")
-    results, provider = search_duckduckgo(query)
-    if results is not None:
-        t.data["provider"] = provider
-        t.data["limited"] = False
-    else:
-        t.log(f"DuckDuckGo web search unavailable ({provider}); falling back to Instant Answer + Wikipedia APIs", "warn")
-        results = search_fallback(t, query)
-        t.data["provider"] = "duckduckgo-instant-answer+wikipedia"
-        t.data["limited"] = True
-        t.data["note"] = (
-            "Full web search was unavailable; only encyclopedic sources were searched. "
-            "An empty or short result list is NOT evidence that nothing exists online."
-        )
+    results, provider, note = search(t, query)
+    t.data["provider"] = provider
+    t.data["limited"] = note is not None
+    if note:
+        t.data["note"] = note
+        t.log(note, "warn")
     t.log(f"{len(results)} result(s)")
     add_results(t, query, results)
     t.data["query"] = query

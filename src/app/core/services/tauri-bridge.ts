@@ -72,6 +72,8 @@ export interface TransformFolders {
 export interface KeyStatus {
   name: string;
   set: boolean;
+  /** Some lookup cannot run without it; otherwise the key is optional. */
+  required: boolean;
   used_by: string[];
 }
 

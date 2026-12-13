@@ -59,6 +59,8 @@ pub struct FolderInfo {
 pub struct KeyStatus {
     pub name: String,
     pub set: bool,
+    /// Some transform cannot run without it (otherwise it only adds results when stored).
+    pub required: bool,
     /// Names of the transforms that use it.
     pub used_by: Vec<String>,
 }
@@ -163,16 +165,20 @@ impl TransformEngine {
 
     /// The API keys the registered transforms need and whether each is in the vault.
     pub fn key_status(&self) -> AppResult<Vec<KeyStatus>> {
-        let mut used: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut used: BTreeMap<String, (bool, Vec<String>)> = BTreeMap::new();
         for t in self.transforms()? {
-            for k in &t.requires_keys {
-                used.entry(k.clone()).or_default().push(t.name.clone());
+            for (k, required) in t.requires_keys.iter().map(|k| (k, true)).chain(t.optional_keys.iter().map(|k| (k, false))) {
+                let e = used.entry(k.clone()).or_default();
+                e.0 |= required;
+                if !e.1.contains(&t.name) {
+                    e.1.push(t.name.clone());
+                }
             }
         }
         used.into_iter()
-            .map(|(name, used_by)| {
+            .map(|(name, (required, used_by))| {
                 let set = self.keys.get(&name)?.is_some_and(|v| !v.is_empty());
-                Ok(KeyStatus { name, set, used_by })
+                Ok(KeyStatus { name, set, required, used_by })
             })
             .collect()
     }
@@ -199,16 +205,20 @@ impl TransformEngine {
                 entity.entity_type.as_str()
             )));
         }
-        if !entry.requires_keys.is_empty() {
+        if !entry.requires_keys.is_empty() || !entry.optional_keys.is_empty() {
             // The keychain can block (or ask the user for access), so keep it off the async workers.
-            let (keys, names) = (self.keys.clone(), entry.requires_keys.clone());
-            let found = tokio::task::spawn_blocking(move || crate::vault::resolve(&*keys, &names))
-                .await
-                .map_err(|e| AppError::Storage(format!("keychain task failed: {e}")))?
-                .map_err(|e| match e {
-                    AppError::InvalidInput(m) => AppError::InvalidInput(format!("{}: {m}", entry.name)),
-                    other => other,
-                })?;
+            let (keys, required, optional) = (self.keys.clone(), entry.requires_keys.clone(), entry.optional_keys.clone());
+            let found = tokio::task::spawn_blocking(move || {
+                let mut found = crate::vault::resolve(&*keys, &required)?;
+                found.extend(crate::vault::resolve_optional(&*keys, &optional)?);
+                Ok::<_, AppError>(found)
+            })
+            .await
+            .map_err(|e| AppError::Storage(format!("keychain task failed: {e}")))?
+            .map_err(|e| match e {
+                AppError::InvalidInput(m) => AppError::InvalidInput(format!("{}: {m}", entry.name)),
+                other => other,
+            })?;
             opts.env.extend(found);
         }
         if entry.source == TransformSource::User {
@@ -249,6 +259,7 @@ impl TransformEngine {
             timeout_s: 40,
             rate_limit: Default::default(),
             requires_keys: vec![],
+            optional_keys: vec![],
             source: TransformSource::Builtin,
             dir: self.builtin_dir.clone(),
         };
@@ -283,7 +294,7 @@ mod tests {
     use crate::vault::MemoryStore;
 
     const BUILTIN: &str = r#"{"contract_version":1,"transforms":[
-        {"id":"echo_env","name":"Echo env","command":["python3","echo_env.py"],"input_types":["Domain"],"timeout_s":10,"requires_keys":["DEMO_KEY"]}
+        {"id":"echo_env","name":"Echo env","command":["python3","echo_env.py"],"input_types":["Domain"],"timeout_s":10,"requires_keys":["DEMO_KEY"],"optional_keys":["EXTRA_KEY"]}
     ]}"#;
     const ECHO_ENV: &str = r#"
 import json, os, sys
@@ -291,6 +302,7 @@ sys.stdin.read()
 print(json.dumps({"contract_version": 1, "entities": [], "data": {
     "key": os.environ.get("OSINT_KEY_DEMO_KEY"),
     "other": os.environ.get("OSINT_KEY_OTHER"),
+    "extra": os.environ.get("OSINT_KEY_EXTRA_KEY"),
     "pythonpath": os.environ.get("PYTHONPATH"),
     "cwd": os.getcwd()}}))
 "#;
@@ -329,17 +341,24 @@ print(json.dumps({"contract_version": 1, "entities": [], "data": {
         let f = fixture(None);
         let err = f.engine.run("echo_env", domain(), Default::default(), None, |_| {}).await.unwrap_err();
         assert!(err.to_string().contains("DEMO_KEY"), "{err}");
-        assert!(!f.engine.key_status().unwrap()[0].set);
+        let status = f.engine.key_status().unwrap();
+        assert_eq!(status.len(), 2);
+        assert!(status.iter().all(|k| !k.set));
+        assert!(status.iter().find(|k| k.name == "EXTRA_KEY").is_some_and(|k| !k.required));
 
         f.keys.set("DEMO_KEY", "s3cret").unwrap();
         f.keys.set("OTHER", "not for this transform").unwrap();
         let data = f.engine.run("echo_env", domain(), Default::default(), None, |_| {}).await.unwrap().data.unwrap();
         assert_eq!(data["key"], "s3cret");
         assert!(data["other"].is_null(), "only declared keys are passed");
+        assert!(data["extra"].is_null(), "a missing optional key is fine");
         assert!(data["pythonpath"].is_null(), "built-in transforms get no PYTHONPATH");
         let status = f.engine.key_status().unwrap();
-        assert_eq!((status[0].name.as_str(), status[0].set), ("DEMO_KEY", true));
+        assert_eq!((status[0].name.as_str(), status[0].set, status[0].required), ("DEMO_KEY", true, true));
         assert_eq!(status[0].used_by, vec!["Echo env"]);
+        f.keys.set("EXTRA_KEY", "optional").unwrap();
+        let data = f.engine.run("echo_env", domain(), Default::default(), None, |_| {}).await.unwrap().data.unwrap();
+        assert_eq!(data["extra"], "optional");
     }
 
     #[tokio::test]

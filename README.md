@@ -20,6 +20,15 @@ The app is written to `src-tauri/target/release/bundle/`.
 
 On Linux the API-key vault uses the Secret Service (GNOME Keyring, KWallet), so the build also needs `libdbus-1-dev` (Debian/Ubuntu) or `dbus-devel` (Fedora).
 
+## Web and news search
+
+The search lookups only use official APIs. They never scrape search-engine result pages.
+
+- **Web search** needs a [Brave Search API](https://brave.com/search/api/) key for full web results. Store it in **Settings ▸ API keys ▸ `BRAVE_SEARCH_API_KEY`**. Without a key it searches the free DuckDuckGo Instant Answer and Wikipedia APIs, which return far fewer, encyclopedic results, and it says so in the results.
+- **News search** uses the free [GDELT](https://www.gdeltproject.org/) news API, which asks for at most one request every 5 seconds. With a Brave key stored it uses the Brave News Search API instead.
+
+Your use of the Brave Search API is covered by your own Brave plan and its terms.
+
 ## Export
 
 **File ▸ Export** writes the current graph as:
@@ -67,7 +76,7 @@ if __name__ == "__main__":
     main(handle, accepts={"Email"})
 ```
 
-**API keys:** list the keys a lookup needs in `requires_keys` (e.g. `["EXAMPLE_API_KEY"]`), enter them in **Settings ▸ API keys**, and read them with `t.api_key("EXAMPLE_API_KEY")` (environment variable `OSINT_KEY_EXAMPLE_API_KEY`). Keys stay in the system keychain (macOS Keychain, Windows Credential Manager, Secret Service on Linux). They are never written to case files or exports, and each lookup only receives the keys it lists. A lookup whose id is already used by a built-in one is skipped.
+**API keys:** list the keys a lookup needs in `requires_keys` (e.g. `["EXAMPLE_API_KEY"]`) and keys it can use but works without in `optional_keys`. Enter them in **Settings ▸ API keys**, and read them with `t.api_key("EXAMPLE_API_KEY")` (environment variable `OSINT_KEY_EXAMPLE_API_KEY`). Keys stay in the system keychain (macOS Keychain, Windows Credential Manager, Secret Service on Linux). They are never written to case files or exports, and each lookup only receives the keys it lists. A lookup whose id is already used by a built-in one is skipped.
 
 ## Responsible use
 

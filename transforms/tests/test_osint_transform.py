@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -69,6 +70,17 @@ class TransformHelperTests(unittest.TestCase):
             self.assertEqual(Transform(request()).api_key("shodan"), "test-value")
         finally:
             del os.environ["OSINT_KEY_SHODAN"]
+
+    def test_user_agent_carries_the_app_version(self):
+        import subprocess
+
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for env, expected in (("0.2.0", "libreOSINT/0.2.0 "), ("1.0\r\nX-Evil: 1", "libreOSINT/1.0X-Evil1 "), ("", "libreOSINT/dev ")):
+            out = subprocess.run(
+                [sys.executable, "-c", "import osint_transform; print(osint_transform.USER_AGENT)"],
+                cwd=here, env={**os.environ, "OSINT_APP_VERSION": env}, capture_output=True, text=True, check=True,
+            ).stdout
+            self.assertTrue(out.startswith(expected), (env, out))
 
     def test_invalid_entity_raises(self):
         with self.assertRaises(TransformError):

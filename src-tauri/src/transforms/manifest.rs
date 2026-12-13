@@ -41,6 +41,9 @@ pub struct ManifestEntry {
     pub rate_limit: RateLimit,
     #[serde(default)]
     pub requires_keys: Vec<String>,
+    /// API keys the transform uses when the user has stored them, and works without.
+    #[serde(default)]
+    pub optional_keys: Vec<String>,
     /// Built in, or from the user's transforms folder. Set by the engine, never read from a manifest.
     #[serde(default, skip_deserializing)]
     pub source: TransformSource,
@@ -91,7 +94,7 @@ impl Manifest {
             if t.command.is_empty() || t.input_types.is_empty() || t.timeout_s == 0 || t.timeout_s > 3600 {
                 return Err(AppError::InvalidInput(format!("transform {} has an invalid command, input_types or timeout", t.id)));
             }
-            for key in &t.requires_keys {
+            for key in t.requires_keys.iter().chain(&t.optional_keys) {
                 crate::vault::validate_key_name(key).map_err(|e| AppError::InvalidInput(format!("transform {}: {e}", t.id)))?;
             }
         }
@@ -124,5 +127,7 @@ mod tests {
         assert!(Manifest::parse(bad).is_err());
         let bad_key = r#"{"contract_version":1,"transforms":[{"id":"x","name":"n","command":["true"],"input_types":["Domain"],"timeout_s":5,"requires_keys":["lower"]}]}"#;
         assert!(Manifest::parse(bad_key).is_err());
+        let bad_optional = r#"{"contract_version":1,"transforms":[{"id":"x","name":"n","command":["true"],"input_types":["Domain"],"timeout_s":5,"optional_keys":["no-dash"]}]}"#;
+        assert!(Manifest::parse(bad_optional).is_err());
     }
 }

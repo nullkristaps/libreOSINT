@@ -184,17 +184,54 @@ class HeadersTests(unittest.TestCase):
 
 
 class SearchTests(unittest.TestCase):
-    HTML = """
-    <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa&amp;rut=x">Example <b>A</b></a>
-    <a class="result__snippet">Snippet <b>one</b></a>
-    <a class="result__a" href="https://example.org/b">B</a>
-    """
+    BRAVE = {"web": {"results": [
+        {"url": "https://example.com/a", "title": "Example <strong>A</strong>", "description": "Snippet <strong>one</strong> &amp; more"},
+        {"url": "https://example.com/a", "title": "Dup", "description": ""},
+        {"url": "javascript:alert(1)", "title": "Bad"},
+        {"url": "https://example.org/b", "title": "B"},
+    ]}}
 
-    def test_parses_results_and_unwraps_redirects(self):
-        results = web_search.parse_results(self.HTML)
+    def test_parses_brave_results(self):
+        results = web_search.parse_brave(self.BRAVE)
         self.assertEqual([r["url"] for r in results], ["https://example.com/a", "https://example.org/b"])
-        self.assertEqual(results[0]["title"], "Example A")
-        self.assertEqual(results[0]["snippet"], "Snippet one")
+        self.assertEqual(results[0], {"url": "https://example.com/a", "title": "Example A", "snippet": "Snippet one & more"})
+
+    def test_uses_brave_when_a_key_is_stored(self):
+        t = transform("Organization", "ACME")
+        resp = HttpResponse(200, web_search.BRAVE_ENDPOINT, {}, json.dumps(self.BRAVE).encode())
+        with mock.patch.dict(os.environ, {"OSINT_KEY_BRAVE_SEARCH_API_KEY": "k-123"}), mock.patch.object(
+            web_search, "http_request", return_value=resp
+        ) as req, mock.patch("sys.stderr", io.StringIO()):
+            web_search.handle(t)
+        url, kwargs = req.call_args[0][0], req.call_args[1]
+        self.assertTrue(url.startswith(web_search.BRAVE_ENDPOINT + "?q=ACME"))
+        self.assertEqual(kwargs["headers"]["X-Subscription-Token"], "k-123")
+        self.assertNotIn("k-123", url)
+        self.assertEqual((t.data["provider"], t.data["limited"]), ("brave-search-api", False))
+
+    def test_without_a_key_only_official_free_apis_are_used(self):
+        t = transform("Organization", "ACME")
+        fallback = [{"url": "https://acme.example", "title": "ACME", "snippet": ""}]
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(web_search, "search_brave") as brave, mock.patch.object(
+            web_search, "search_fallback", return_value=fallback
+        ), mock.patch("sys.stderr", io.StringIO()):
+            os.environ.pop("OSINT_KEY_BRAVE_SEARCH_API_KEY", None)
+            web_search.handle(t)
+        brave.assert_not_called()
+        self.assertEqual(t.data["provider"], "duckduckgo-instant-answer+wikipedia")
+        self.assertTrue(t.data["limited"])
+        self.assertIn("BRAVE_SEARCH_API_KEY", t.data["note"])
+        self.assertEqual(doc(t)["entities"][0]["value"], "https://acme.example")
+
+    def test_rejected_key_falls_back_and_says_why(self):
+        t = transform("Organization", "ACME")
+        rejected = HttpResponse(401, web_search.BRAVE_ENDPOINT, {}, b"{}")
+        with mock.patch.dict(os.environ, {"OSINT_KEY_BRAVE_SEARCH_API_KEY": "bad"}), mock.patch.object(
+            web_search, "http_request", return_value=rejected
+        ), mock.patch.object(web_search, "search_fallback", return_value=[]), mock.patch("sys.stderr", io.StringIO()):
+            web_search.handle(t)
+        self.assertTrue(t.data["limited"])
+        self.assertIn("key was rejected", t.data["note"])
 
     def test_fallback_parsers_skip_duckduckgo_category_links(self):
         ia = {"AbstractURL": "https://en.wikipedia.org/wiki/X", "AbstractText": "X is", "Heading": "X",
@@ -203,15 +240,10 @@ class SearchTests(unittest.TestCase):
         wiki = {"query": {"search": [{"title": "ACME Corp", "snippet": "<span>ACME</span> &amp; co"}]}}
         self.assertEqual(web_search.parse_wikipedia(wiki)[0], {"url": "https://en.wikipedia.org/wiki/ACME_Corp", "title": "ACME Corp", "snippet": "ACME & co"})
 
-    def test_uses_fallback_when_blocked(self):
-        t = transform("Organization", "ACME")
-        blocked = HttpResponse(202, web_search.ENDPOINT, {}, b"<html>anomaly</html>")
-        with mock.patch.object(web_search, "http_request", return_value=blocked), mock.patch.object(
-            web_search, "search_fallback", return_value=[{"url": "https://acme.example", "title": "ACME", "snippet": ""}]
-        ):
-            web_search.handle(t)
-        self.assertEqual(t.data["provider"], "duckduckgo-instant-answer+wikipedia")
-        self.assertEqual(doc(t)["entities"][0]["value"], "https://acme.example")
+    def test_never_contacts_search_result_pages(self):
+        source = open(web_search.__file__).read() + open(news_search.__file__).read()
+        for scraped in ("html.duckduckgo.com", "lite.duckduckgo.com", "bing.com"):
+            self.assertNotIn(scraped, source)
 
 
 def edges_of(t):
@@ -232,7 +264,7 @@ class GroupingTests(unittest.TestCase):
     ]
 
     def run_search(self, t):
-        with mock.patch.object(web_search, "search_duckduckgo", return_value=(self.RESULTS, "duckduckgo-html")), mock.patch("sys.stderr", io.StringIO()):
+        with mock.patch.object(web_search, "search", return_value=(self.RESULTS, "brave-search-api", None)), mock.patch("sys.stderr", io.StringIO()):
             web_search.handle(t)
         return edges_of(t)
 
@@ -267,53 +299,89 @@ class GroupingTests(unittest.TestCase):
 
 
 class NewsTests(unittest.TestCase):
-    FEED = b"""<?xml version="1.0" encoding="utf-8" ?><rss version="2.0" xmlns:News="https://www.bing.com/news/search?q=x&amp;format=rss"><channel>
-    <item><title>App teaches  security</title>
-      <link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;aid=&amp;url=https%3a%2f%2fnews.example.lv%2fa%3flanguage%3dlv&amp;c=1</link>
-      <description>Snippet</description><pubDate>Sat, 31 Oct 2026 00:00:00 GMT</pubDate><News:Source>news.example.lv</News:Source></item>
-    <item><title>Dup</title><link>http://www.bing.com/news/apiclick.aspx?url=https%3a%2f%2fnews.example.lv%2fa%3flanguage%3dlv</link></item>
-    <item><title>Direct</title><link>https://b.example/x</link><pubDate>bogus</pubDate></item>
-    <item><title>Bad</title><link>javascript:alert(1)</link></item>
-    </channel></rss>"""
+    GDELT = json.dumps({"articles": [
+        {"url": "https://news.example.lv/a?language=lv", "title": "App teaches  security", "seendate": "20261031T101500Z", "domain": "news.example.lv"},
+        {"url": "https://news.example.lv/a?language=lv", "title": "Dup", "seendate": "20261031T101500Z"},
+        {"url": "https://b.example/x", "title": "Direct", "seendate": "bogus"},
+        {"url": "javascript:alert(1)", "title": "Bad"},
+    ]}).encode()
 
-    def test_parses_bing_feed(self):
-        items = news_search.parse_feed(self.FEED)
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("OSINT_KEY_BRAVE_SEARCH_API_KEY", None)
+
+    def gdelt(self, body=None, status=200):
+        return HttpResponse(status, news_search.GDELT_ENDPOINT, {}, self.GDELT if body is None else body)
+
+    def test_parses_gdelt_articles(self):
+        items = news_search.parse_gdelt(json.loads(self.GDELT))
         self.assertEqual([i["url"] for i in items], ["https://news.example.lv/a?language=lv", "https://b.example/x"])
-        self.assertEqual(items[0]["published"], "2026-10-31T00:00:00Z")
+        self.assertEqual(items[0]["published"], "2026-10-31T10:15:00Z")
         self.assertEqual(items[0]["outlet"], "news.example.lv")
         self.assertEqual(items[0]["title"], "App teaches security")
         self.assertEqual(items[1]["published"], "")
 
-    def test_refuses_feeds_with_a_dtd(self):
+    def test_searches_the_query_as_a_phrase(self):
+        self.assertEqual(news_search.gdelt_query(" ACME   Corp "), '"ACME Corp"')
+        self.assertEqual(news_search.gdelt_query('"ACME" sourcecountry:latvia'), '"ACME" sourcecountry:latvia')
+
+    def test_gdelt_text_errors_are_reported(self):
         from osint_transform import TransformError
 
-        bomb = b'<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaa">]><rss>&a;</rss>'
-        with self.assertRaises(TransformError):
-            news_search.parse_feed(bomb)
+        with mock.patch.object(news_search, "http_request", return_value=self.gdelt(b"The specified phrase is too short.")):
+            with self.assertRaisesRegex(TransformError, "phrase is too short"):
+                news_search.search_gdelt("ab")
+        busy, ok = self.gdelt(b"", 429), self.gdelt()
+        with mock.patch.object(news_search, "http_request", side_effect=[busy, ok]):
+            self.assertEqual(len(news_search.search_gdelt("ACME", wait_s=0)), 2)  # one retry after waiting
+        with mock.patch.object(news_search, "http_request", return_value=busy):
+            with self.assertRaisesRegex(TransformError, "5 seconds"):
+                news_search.search_gdelt("ACME", wait_s=0)
+        with mock.patch.object(news_search, "http_request", return_value=self.gdelt(b"")):
+            self.assertEqual(news_search.search_gdelt("ACME"), [])
 
     def test_articles_go_under_a_news_branch(self):
         t = transform("Domain", "examplecorp.lv")
-        resp = HttpResponse(200, news_search.ENDPOINT, {}, self.FEED)
-        with mock.patch.object(news_search, "http_request", return_value=resp), mock.patch("sys.stderr", io.StringIO()):
+        with mock.patch.object(news_search, "http_request", return_value=self.gdelt()), mock.patch("sys.stderr", io.StringIO()):
             news_search.handle(t)
         edges = edges_of(t)
         self.assertIn((INPUT_REF, "has_results", "News · examplecorp.lv"), edges)
         self.assertIn(("News · examplecorp.lv", "contains", "https://b.example/x"), edges)
         article = next(e for e in doc(t)["entities"] if e["value"].startswith("https://news."))
         self.assertEqual(article["properties"]["outlet"], "news.example.lv")
+        self.assertEqual(t.data["provider"], "gdelt")
+
+    def test_uses_brave_news_when_a_key_is_stored(self):
+        t = transform("Person", "Jane Doe")
+        brave = {"results": [{"url": "https://c.example/n", "title": "<strong>Jane</strong> Doe", "description": "d", "page_age": "2026-10-31T08:15:00", "meta_url": {"hostname": "c.example"}}]}
+        os.environ["OSINT_KEY_BRAVE_SEARCH_API_KEY"] = "k"
+        resp = HttpResponse(200, news_search.BRAVE_NEWS_ENDPOINT, {}, json.dumps(brave).encode())
+        with mock.patch.object(news_search, "http_request", return_value=resp) as req, mock.patch("sys.stderr", io.StringIO()):
+            news_search.handle(t)
+        self.assertTrue(req.call_args[0][0].startswith(news_search.BRAVE_NEWS_ENDPOINT))
+        self.assertEqual(t.data["provider"], "brave-news-api")
+        self.assertEqual(t.data["results"][0], {"url": "https://c.example/n", "title": "Jane Doe", "snippet": "d", "published": "2026-10-31T08:15:00Z", "outlet": "c.example"})
+
+    def test_brave_failure_falls_back_to_gdelt(self):
+        t = transform("Person", "Jane Doe")
+        os.environ["OSINT_KEY_BRAVE_SEARCH_API_KEY"] = "bad"
+        rejected = HttpResponse(403, news_search.BRAVE_NEWS_ENDPOINT, {}, b"{}")
+        with mock.patch.object(news_search, "http_request", side_effect=[rejected, self.gdelt()]), mock.patch("sys.stderr", io.StringIO()):
+            news_search.handle(t)
+        self.assertEqual(t.data["provider"], "gdelt")
 
     def test_run_on_the_news_branch_adds_to_it(self):
         t = transform("Collection", "News · examplecorp.lv", properties={"query": "examplecorp.lv"})
-        resp = HttpResponse(200, news_search.ENDPOINT, {}, self.FEED)
-        with mock.patch.object(news_search, "http_request", return_value=resp) as req, mock.patch("sys.stderr", io.StringIO()):
+        with mock.patch.object(news_search, "http_request", return_value=self.gdelt()) as req, mock.patch("sys.stderr", io.StringIO()):
             news_search.handle(t)
-        self.assertIn("q=examplecorp.lv", req.call_args[0][0])
+        self.assertIn("query=%22examplecorp.lv%22", req.call_args[0][0])
         self.assertEqual({(s, label) for s, label, _ in edges_of(t)}, {(INPUT_REF, "contains")})
 
     def test_no_articles_adds_nothing(self):
         t = transform("Person", "Nobody")
-        resp = HttpResponse(200, news_search.ENDPOINT, {}, b"<rss><channel></channel></rss>")
-        with mock.patch.object(news_search, "http_request", return_value=resp), mock.patch("sys.stderr", io.StringIO()):
+        with mock.patch.object(news_search, "http_request", return_value=self.gdelt(b'{"articles": []}')), mock.patch("sys.stderr", io.StringIO()):
             news_search.handle(t)
         self.assertEqual(doc(t)["entities"], [])
 
@@ -448,26 +516,6 @@ def edges_of_whois(d):
 
 
 class FallbackTests(unittest.TestCase):
-    def test_parses_duckduckgo_lite_results(self):
-        page = """<table><tr><td><a rel="nofollow" href="https://jdoe.example.org/" class='result-link'>J. Doe</a></td></tr>
-        <tr><td class='result-snippet'>Security <b>research</b></td></tr></table>"""
-        self.assertEqual(web_search.parse_results(page), [{"url": "https://jdoe.example.org/", "title": "J. Doe", "snippet": "Security research"}])
-
-    def test_tries_lite_endpoint_when_html_is_blocked(self):
-        blocked = HttpResponse(202, web_search.ENDPOINT, {}, b"<html>anomaly</html>")
-        lite = HttpResponse(200, web_search.LITE_ENDPOINT, {}, b"<a class='result-link' href='https://a.example/'>A</a>")
-        with mock.patch.object(web_search, "http_request", side_effect=[blocked, lite]):
-            results, provider = web_search.search_duckduckgo("q")
-        self.assertEqual((provider, results[0]["url"]), ("duckduckgo-lite", "https://a.example/"))
-
-    def test_network_error_on_html_endpoint_tries_lite(self):
-        from osint_transform import TransformError
-
-        lite = HttpResponse(200, web_search.LITE_ENDPOINT, {}, b"<a class='result-link' href='https://a.example/'>A</a>")
-        with mock.patch.object(web_search, "http_request", side_effect=[TransformError("reset"), lite]):
-            results, provider = web_search.search_duckduckgo("q")
-        self.assertEqual(provider, "duckduckgo-lite")
-
     def test_fallback_survives_one_source_failing(self):
         from osint_transform import TransformError
 
@@ -481,7 +529,9 @@ class FallbackTests(unittest.TestCase):
 
     def test_fallback_marks_results_as_limited(self):
         t = transform("Person", "Jane Doe")
-        with mock.patch.object(web_search, "search_duckduckgo", return_value=(None, 202)), mock.patch.object(web_search, "search_fallback", return_value=[]):
+        with mock.patch.object(t, "api_key", return_value=None), mock.patch.object(web_search, "search_fallback", return_value=[]), mock.patch(
+            "sys.stderr", io.StringIO()
+        ):
             web_search.handle(t)
         self.assertTrue(t.data["limited"])
         self.assertIn("NOT evidence", t.data["note"])

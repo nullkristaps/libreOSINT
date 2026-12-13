@@ -181,7 +181,9 @@ pub async fn run(
             cmd.env(key, v);
         }
     }
-    cmd.env("PYTHONIOENCODING", "utf-8").env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHONIOENCODING", "utf-8")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("OSINT_APP_VERSION", env!("CARGO_PKG_VERSION"));
     for (k, v) in &opts.env {
         cmd.env(k, v);
     }
@@ -270,6 +272,7 @@ mod tests {
             timeout_s,
             rate_limit: RateLimit::default(),
             requires_keys: vec![],
+            optional_keys: vec![],
             source: Default::default(),
             dir: Default::default(),
         }
@@ -376,13 +379,14 @@ print(json.dumps({"contract_version": 1, "entities": [{"ref": "a", "type": "IPv4
 import json, os, sys
 sys.stdin.read()
 v = os.environ.get("OSINT_TEST_SECRET", "absent")
-print(json.dumps({"contract_version": 1, "entities": [], "data": {"secret": v, "has_path": "PATH" in os.environ, "proxy": os.environ.get("OSINT_PROXY")}}))
+print(json.dumps({"contract_version": 1, "entities": [], "data": {"secret": v, "has_path": "PATH" in os.environ, "proxy": os.environ.get("OSINT_PROXY"), "version": os.environ.get("OSINT_APP_VERSION")}}))
 "#;
         let (res, _) = go(script, 10).await;
         let data = res.unwrap().data.unwrap();
         assert_eq!(data["secret"], "absent");
         assert_eq!(data["has_path"], true);
         assert_eq!(data["proxy"], "socks5h://127.0.0.1:9050"); // explicit extra env is passed
+        assert_eq!(data["version"], env!("CARGO_PKG_VERSION"));
     }
 
     #[test]

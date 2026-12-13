@@ -14,6 +14,8 @@ export interface TransformManifestEntry {
   timeout_s: number;
   rate_limit: { max_concurrent: number; min_interval_ms: number };
   requires_keys: string[];
+  /** Keys the transform uses when stored, and works without. */
+  optional_keys?: string[];
   /** Set by the app: shipped with it, or from the user's transforms folder. */
   source?: 'builtin' | 'user';
 }

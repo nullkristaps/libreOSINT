@@ -127,6 +127,18 @@ pub fn resolve(store: &dyn SecretStore, names: &[String]) -> AppResult<Vec<(Stri
     }
 }
 
+/// Look up the keys in `names` that are stored; missing ones are skipped (for `optional_keys`).
+pub fn resolve_optional(store: &dyn SecretStore, names: &[String]) -> AppResult<Vec<(String, String)>> {
+    let mut found = Vec::new();
+    for name in names {
+        validate_key_name(name)?;
+        if let Some(v) = store.get(name)?.filter(|v| !v.is_empty()) {
+            found.push((env_var(name), v));
+        }
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +182,8 @@ mod tests {
         assert_eq!(ok, vec![("OSINT_KEY_ONE".to_string(), "1".to_string())]);
         let err = resolve(&store, &["ONE".into(), "TWO".into(), "THREE".into()]).unwrap_err().to_string();
         assert!(err.contains("TWO, THREE") && err.contains("Settings"), "{err}");
+        let optional = resolve_optional(&store, &["ONE".into(), "TWO".into()]).unwrap();
+        assert_eq!(optional, vec![("OSINT_KEY_ONE".to_string(), "1".to_string())]);
         store.delete("ONE").unwrap();
         store.delete("ONE").unwrap();
         assert!(resolve(&store, &["ONE".into()]).is_err());

@@ -74,14 +74,16 @@ interface CheckResult {
         @if (!bridge.isTauri) {
           <p class="muted small">Available in the desktop app.</p>
         } @else if (keys().length === 0) {
-          <p class="muted small">None of your lookups needs an API key.</p>
+          <p class="muted small">None of your lookups uses an API key.</p>
         } @else {
           <ul class="key-list">
             @for (k of keys(); track k.name) {
               <li class="key-row">
                 <div class="key-head">
                   <span class="mono">{{ k.name }}</span>
-                  <span class="small" [class.ok]="k.set" [class.bad]="!k.set">{{ k.set ? 'Stored' : 'Not set' }}</span>
+                  <span class="small" [class.ok]="k.set" [class.bad]="!k.set && k.required" [class.muted]="!k.set && !k.required">{{
+                    k.set ? 'Stored' : k.required ? 'Not set' : 'Optional'
+                  }}</span>
                 </div>
                 <div class="muted small">Used by {{ k.used_by.join(', ') }}</div>
                 <div class="key-edit">

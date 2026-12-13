@@ -52,7 +52,10 @@ ENTITY_TYPES = frozenset(
     }
 )
 LOG_LEVELS = frozenset({"debug", "info", "warn", "error"})
-USER_AGENT = "libreOSINT-transform/0.1"
+# The app passes its version as OSINT_APP_VERSION; keep only characters that are safe in a header.
+APP_VERSION = "".join(c for c in os.environ.get("OSINT_APP_VERSION", "") if c.isascii() and (c.isalnum() or c in ".+-"))[:32] or "dev"
+# Identify honestly, with a link to the project, as public APIs (e.g. Wikipedia's) ask clients to.
+USER_AGENT = f"libreOSINT/{APP_VERSION} (+https://github.com/nullkristaps/libreOSINT)"
 # Ordinary request headers. Without Accept / Accept-Language some sites (e.g. DuckDuckGo) treat the request as a bot.
 DEFAULT_HEADERS = {
     "User-Agent": USER_AGENT,
