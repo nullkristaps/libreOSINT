@@ -20,8 +20,8 @@ interface CheckResult {
       <section>
         <h3>Network for lookups</h3>
         <p class="muted small">
-          Lookups contact third-party services and sometimes the target itself. Route them through a proxy so they
-          don't come from your own IP address.
+          Lookups contact third-party services and sometimes the target itself. Route them through a proxy so they don't come from your own
+          IP address.
         </p>
         <div class="radio-list" role="radiogroup" aria-label="Network for lookups">
           @for (o of options; track o.mode) {
@@ -56,6 +56,14 @@ interface CheckResult {
             <span class="small" [class.ok]="r.ok" [class.bad]="!r.ok">{{ r.text }}</span>
           }
         </div>
+        <label class="setting-toggle">
+          <input type="checkbox" [checked]="network.allowPrivate()" (change)="network.allowPrivate.set($any($event.target).checked)" />
+          <span>Let lookups I run reach local and private addresses</span>
+        </label>
+        <p class="muted small">
+          Off: lookups refuse localhost, 192.168.x.x and other private addresses, so a web page cannot use them to probe your network. The
+          AI investigator's lookups are always refused.
+        </p>
         <ul class="muted small settings-notes">
           <li>If the proxy is unreachable, lookups fail rather than falling back to a direct connection.</li>
           <li>Hostnames are resolved through the proxy (no DNS leaks); DNS lookups switch to DNS-over-HTTPS.</li>
@@ -68,8 +76,8 @@ interface CheckResult {
       <section>
         <h3>API keys</h3>
         <p class="muted small">
-          Some lookups need a key from the service they query. Keys are kept in your system keychain, never in case
-          files or exports, and each lookup only receives the keys it asks for.
+          Some lookups need a key from the service they query. Keys are kept in your system keychain, never in case files or exports, and
+          each lookup only receives the keys it asks for.
         </p>
         @if (!bridge.isTauri) {
           <p class="muted small">Available in the desktop app.</p>
@@ -114,9 +122,8 @@ interface CheckResult {
       <section>
         <h3>Your transforms</h3>
         <p class="muted small">
-          Add your own lookups: put a script and a <span class="mono">manifest.json</span> entry in your transforms
-          folder, then reload. They follow the same JSON contract as the built-in ones and can import
-          <span class="mono">osint_transform</span>.
+          Add your own lookups: put a script and a <span class="mono">manifest.json</span> entry in your transforms folder, then reload.
+          They follow the same JSON contract as the built-in ones and can import <span class="mono">osint_transform</span>.
         </p>
         @if (!bridge.isTauri) {
           <p class="muted small">Available in the desktop app.</p>

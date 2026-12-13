@@ -50,6 +50,30 @@
       "requires_keys": []
     },
     {
+      "id": "domain_to_commoncrawl",
+      "name": "Domain → Common Crawl URLs",
+      "description": "List URLs on a domain and its subdomains captured in the latest Common Crawl web crawls (3 by default; params.crawls up to 12), grouped into files & documents, login & admin pages, API endpoints and other pages, with first/last capture dates. Also adds the subdomains those URLs reveal. Free, no key; the index is often slow.",
+      "command": [
+        "python3",
+        "domain_to_commoncrawl.py"
+      ],
+      "input_types": [
+        "Domain",
+        "Subdomain"
+      ],
+      "output_types": [
+        "Subdomain",
+        "Collection",
+        "URL"
+      ],
+      "timeout_s": 240,
+      "rate_limit": {
+        "max_concurrent": 1,
+        "min_interval_ms": 5000
+      },
+      "requires_keys": []
+    },
+    {
       "id": "domain_to_whois",
       "name": "Domain → Registration (WHOIS / RDAP)",
       "description": "Who registered a domain: registrar, registrant (when the registry publishes it, otherwise its country and the registry's contact form), registration and expiry dates, name servers. RDAP where the registry offers it, classic WHOIS otherwise (e.g. .lv).",

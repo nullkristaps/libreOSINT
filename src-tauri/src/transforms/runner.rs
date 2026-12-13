@@ -85,11 +85,11 @@ pub struct TransformResponse {
 impl TransformResponse {
     /// Parse and validate stdout. Fills default edges when the transform sent none.
     pub fn parse(stdout: &[u8]) -> AppResult<Self> {
-        let raw: Value = serde_json::from_slice(stdout)
-            .map_err(|e| AppError::InvalidInput(format!("transform output is not valid JSON: {e}")))?;
+        let raw: Value =
+            serde_json::from_slice(stdout).map_err(|e| AppError::InvalidInput(format!("transform output is not valid JSON: {e}")))?;
         let had_edges = raw.get("edges").is_some();
-        let mut resp: TransformResponse = serde_json::from_value(raw)
-            .map_err(|e| AppError::InvalidInput(format!("transform output does not match contract v1: {e}")))?;
+        let mut resp: TransformResponse =
+            serde_json::from_value(raw).map_err(|e| AppError::InvalidInput(format!("transform output does not match contract v1: {e}")))?;
         if resp.contract_version != crate::TRANSFORM_CONTRACT_VERSION {
             return Err(AppError::InvalidInput(format!("unsupported contract_version {}", resp.contract_version)));
         }
@@ -152,13 +152,28 @@ pub fn validate_proxy(raw: &str) -> AppResult<String> {
     Ok(url.to_owned())
 }
 
-fn program(cmd: &str) -> &str {
-    // Windows installs Python as `python`, not `python3`.
+/// The program (and leading arguments) that starts `cmd`.
+fn program(cmd: &str) -> AppResult<(std::ffi::OsString, Vec<String>)> {
     if cfg!(windows) && cmd == "python3" {
-        "python"
-    } else {
-        cmd
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let dirs: Vec<_> = std::env::split_paths(&path).collect();
+        return windows_python(&dirs, |p| p.is_file()).map(|(p, args)| (p.into_os_string(), args)).ok_or_else(|| {
+            AppError::NotFound(
+                "lookups need Python 3, which was not found. Install it from python.org (the py launcher is enough), then restart libreOSINT."
+                    .into(),
+            )
+        });
     }
+    Ok((cmd.into(), vec![]))
+}
+
+/// Windows has no `python3`. Use a real `python.exe` on PATH, else the `py -3` launcher that the python.org
+/// installer adds even when "Add to PATH" is left unticked. `WindowsApps\python.exe` is skipped: without a
+/// Store install it is only a stub that opens the Microsoft Store.
+fn windows_python(dirs: &[std::path::PathBuf], exists: impl Fn(&Path) -> bool) -> Option<(std::path::PathBuf, Vec<String>)> {
+    let is_store_stub = |d: &Path| d.components().any(|c| c.as_os_str().eq_ignore_ascii_case("WindowsApps"));
+    let python = dirs.iter().filter(|d| !is_store_stub(d)).map(|d| d.join("python.exe")).find(|p| exists(p));
+    python.map(|p| (p, vec![])).or_else(|| dirs.iter().map(|d| d.join("py.exe")).find(|p| exists(p)).map(|p| (p, vec!["-3".into()])))
 }
 
 pub async fn run(
@@ -168,8 +183,10 @@ pub async fn run(
     opts: &RunOptions,
     on_log: impl Fn(&str) + Send + Sync + 'static,
 ) -> AppResult<TransformResponse> {
-    let mut cmd = Command::new(program(&entry.command[0]));
-    cmd.args(&entry.command[1..])
+    let (prog, lead) = program(&entry.command[0])?;
+    let mut cmd = Command::new(prog);
+    cmd.args(lead)
+        .args(&entry.command[1..])
         .current_dir(dir)
         .env_clear()
         .stdin(Stdio::piped())
@@ -181,16 +198,12 @@ pub async fn run(
             cmd.env(key, v);
         }
     }
-    cmd.env("PYTHONIOENCODING", "utf-8")
-        .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env("OSINT_APP_VERSION", env!("CARGO_PKG_VERSION"));
+    cmd.env("PYTHONIOENCODING", "utf-8").env("PYTHONDONTWRITEBYTECODE", "1").env("OSINT_APP_VERSION", env!("CARGO_PKG_VERSION"));
     for (k, v) in &opts.env {
         cmd.env(k, v);
     }
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| AppError::Storage(format!("could not start {} ({}): {e}", entry.id, entry.command[0])))?;
+    let mut child = cmd.spawn().map_err(|e| AppError::Storage(format!("could not start {} ({}): {e}", entry.id, entry.command[0])))?;
 
     let input = serde_json::to_vec(request)?;
     let mut stdin = child.stdin.take().ok_or_else(|| AppError::Storage("no stdin".into()))?;
@@ -294,9 +307,13 @@ mod tests {
         let logs = Arc::new(Mutex::new(Vec::new()));
         let l = logs.clone();
         let dir = std::env::temp_dir();
-        let res = run(&entry(script, timeout_s), &dir, req, &RunOptions { max_stdout: 4096, env: vec![("OSINT_PROXY".into(), "socks5h://127.0.0.1:9050".into())] }, move |line| {
-            l.lock().unwrap().push(line.to_string())
-        })
+        let res = run(
+            &entry(script, timeout_s),
+            &dir,
+            req,
+            &RunOptions { max_stdout: 4096, env: vec![("OSINT_PROXY".into(), "socks5h://127.0.0.1:9050".into())] },
+            move |line| l.lock().unwrap().push(line.to_string()),
+        )
         .await;
         let logs = logs.lock().unwrap().clone();
         (res, logs)
@@ -390,11 +407,35 @@ print(json.dumps({"contract_version": 1, "entities": [], "data": {"secret": v, "
     }
 
     #[test]
+    fn finds_python_on_windows() {
+        use std::path::PathBuf;
+        let store = PathBuf::from("Users/a/AppData/Local/Microsoft/WindowsApps");
+        let (python_org, launcher) = (PathBuf::from("Python313"), PathBuf::from("Windows"));
+        let dirs = [store.clone(), python_org.clone(), launcher.clone()];
+        let (stub, real, py) = (store.join("python.exe"), python_org.join("python.exe"), launcher.join("py.exe"));
+        let pick = |present: &[&PathBuf]| windows_python(&dirs, |p| present.iter().any(|f| f.as_path() == p));
+        // A real python.exe on PATH wins, even after the Store stub.
+        assert_eq!(pick(&[&stub, &real, &py]), Some((real.clone(), vec![])));
+        // Only the stub and the launcher: `py -3`.
+        assert_eq!(pick(&[&stub, &py]), Some((py.clone(), vec!["-3".to_string()])));
+        // Only the stub: no Python.
+        assert_eq!(pick(&[&stub]), None);
+    }
+
+    #[test]
     fn validates_proxy_urls() {
         for ok in ["socks5h://127.0.0.1:9050", "socks5://user:pass@10.0.0.2:1080", "http://proxy.local:8080", "https://p:443/"] {
             assert!(validate_proxy(ok).is_ok(), "{ok}");
         }
-        for bad in ["127.0.0.1:9050", "ftp://x:21", "socks5h://127.0.0.1", "socks5h://:9050", "http://a b:80", "socks5h://h:0", "socks5h://h:99999"] {
+        for bad in [
+            "127.0.0.1:9050",
+            "ftp://x:21",
+            "socks5h://127.0.0.1",
+            "socks5h://:9050",
+            "http://a b:80",
+            "socks5h://h:0",
+            "socks5h://h:99999",
+        ] {
             assert!(validate_proxy(bad).is_err(), "{bad}");
         }
     }

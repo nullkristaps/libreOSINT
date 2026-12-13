@@ -101,14 +101,8 @@ pub fn normalize_value(entity_type: EntityType, raw: &str) -> Result<String, Str
             }
         }
         EntityType::Email => Ok(v.to_lowercase()),
-        EntityType::IPv4 => v
-            .parse::<std::net::Ipv4Addr>()
-            .map(|ip| ip.to_string())
-            .map_err(|_| invalid("not a dotted-quad IPv4 address")),
-        EntityType::IPv6 => v
-            .parse::<std::net::Ipv6Addr>()
-            .map(|ip| ip.to_string())
-            .map_err(|_| invalid("not a valid IPv6 address")),
+        EntityType::IPv4 => v.parse::<std::net::Ipv4Addr>().map(|ip| ip.to_string()).map_err(|_| invalid("not a dotted-quad IPv4 address")),
+        EntityType::IPv6 => v.parse::<std::net::Ipv6Addr>().map(|ip| ip.to_string()).map_err(|_| invalid("not a valid IPv6 address")),
         EntityType::Url => Ok(normalize_url(v)),
         EntityType::SocialAccount => {
             normalize_social_account(v).ok_or_else(|| invalid("expected a profile URL, platform/handle or @user@instance"))
@@ -199,8 +193,24 @@ fn normalize_location(v: &str) -> Option<String> {
 
 /// Hosts whose profile handles are case-insensitive, so the whole path can be lowercased.
 const CASE_INSENSITIVE_HOSTS: &[&str] = &[
-    "x.com", "instagram.com", "github.com", "gitlab.com", "reddit.com", "linkedin.com", "facebook.com", "tiktok.com", "t.me",
-    "threads.net", "bsky.app", "pinterest.com", "twitch.tv", "medium.com", "keybase.io", "snapchat.com", "vk.com", "telegram.me",
+    "x.com",
+    "instagram.com",
+    "github.com",
+    "gitlab.com",
+    "reddit.com",
+    "linkedin.com",
+    "facebook.com",
+    "tiktok.com",
+    "t.me",
+    "threads.net",
+    "bsky.app",
+    "pinterest.com",
+    "twitch.tv",
+    "medium.com",
+    "keybase.io",
+    "snapchat.com",
+    "vk.com",
+    "telegram.me",
 ];
 
 fn host_alias(host: &str) -> &str {
@@ -218,8 +228,7 @@ fn fediverse(v: &str) -> Option<String> {
     let (user, host) = rest.split_once('@')?;
     let user_ok = !user.is_empty() && user.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c));
     let labels: Vec<&str> = host.split('.').collect();
-    let host_ok = labels.len() >= 2
-        && labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+    let host_ok = labels.len() >= 2 && labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
     (user_ok && host_ok).then(|| format!("{}/@{}", host.to_lowercase(), user.to_lowercase()))
 }
 
@@ -231,8 +240,9 @@ fn normalize_social_account(v: &str) -> Option<String> {
     }
     // Strip a URL scheme like `https://`.
     let s = match v.find("://") {
-        Some(i) if v[..i].chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-            && v[..i].chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c)) =>
+        Some(i)
+            if v[..i].chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+                && v[..i].chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c)) =>
         {
             &v[i + 3..]
         }
@@ -252,11 +262,7 @@ fn normalize_social_account(v: &str) -> Option<String> {
     if host.is_empty() {
         return None;
     }
-    let path = if CASE_INSENSITIVE_HOSTS.contains(&host.as_str()) || path.starts_with('@') {
-        path.to_lowercase()
-    } else {
-        path.to_owned()
-    };
+    let path = if CASE_INSENSITIVE_HOSTS.contains(&host.as_str()) || path.starts_with('@') { path.to_lowercase() } else { path.to_owned() };
     Some(if path.is_empty() { host } else { format!("{host}/{path}") })
 }
 
@@ -334,14 +340,25 @@ mod tests {
 
     #[test]
     fn entity_type_wire_names_match_schema() {
-        let names: Vec<String> = EntityType::ALL
-            .iter()
-            .map(|t| serde_json::to_value(t).unwrap().as_str().unwrap().to_owned())
-            .collect();
+        let names: Vec<String> = EntityType::ALL.iter().map(|t| serde_json::to_value(t).unwrap().as_str().unwrap().to_owned()).collect();
         assert_eq!(
             names,
             [
-                "Domain", "Subdomain", "IPv4", "IPv6", "Email", "Phone_Number", "Person", "Alias", "Organization", "Social_Account", "Location", "URL", "SSL_Cert", "Port_Service", "Collection"
+                "Domain",
+                "Subdomain",
+                "IPv4",
+                "IPv6",
+                "Email",
+                "Phone_Number",
+                "Person",
+                "Alias",
+                "Organization",
+                "Social_Account",
+                "Location",
+                "URL",
+                "SSL_Cert",
+                "Port_Service",
+                "Collection"
             ]
         );
     }
@@ -393,7 +410,8 @@ mod tests {
 
     #[test]
     fn entity_defaults_optional_fields() {
-        let json = r#"{"id":"6f1c1f5e-2a4b-4c3d-9e8f-0a1b2c3d4e5f","type":"Domain","value":"example.com","created_at":"2026-01-01T00:00:00Z"}"#;
+        let json =
+            r#"{"id":"6f1c1f5e-2a4b-4c3d-9e8f-0a1b2c3d4e5f","type":"Domain","value":"example.com","created_at":"2026-01-01T00:00:00Z"}"#;
         let e: Entity = serde_json::from_str(json).unwrap();
         assert!(e.properties.is_empty() && e.tags.is_empty() && e.notes.is_empty());
     }

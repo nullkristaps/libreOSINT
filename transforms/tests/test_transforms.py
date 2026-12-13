@@ -10,6 +10,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 
+import domain_to_commoncrawl  # noqa: E402
 import domain_to_crtsh  # noqa: E402
 import domain_to_dns  # noqa: E402
 import domain_to_whois  # noqa: E402
@@ -110,6 +111,99 @@ class CrtshTests(unittest.TestCase):
         page = HttpResponse(200, "https://crt.sh/", {}, b"<html>busy</html>")
         with mock.patch.object(domain_to_crtsh, "http_request", return_value=page), mock.patch("sys.stderr", io.StringIO()):
             self.assertIsNone(domain_to_crtsh.query_crtsh(transform("Domain", "example.com"), "example.com"))
+
+
+class CommonCrawlTests(unittest.TestCase):
+    COLLINFO = json.dumps([{"id": "CC-MAIN-2026-47"}, {"id": "CC-MAIN-2026-43"}, {"id": "CC-MAIN-2026-39"}, {"id": "not-a-crawl"}]).encode()
+
+    @staticmethod
+    def rows(*rows):
+        return b"\n".join(json.dumps(dict(zip(("url", "timestamp", "status", "mime"), r))).encode() for r in rows) + b"\nnot json\n"
+
+    def resp(self, body, status=200):
+        return HttpResponse(status, "https://index.commoncrawl.org/x", {}, body)
+
+    def run_lookup(self, value, *responses, params=None):
+        t = transform("Domain", value, params=params)
+        with mock.patch.object(domain_to_commoncrawl, "http_request", side_effect=list(responses)) as req, mock.patch("sys.stderr", io.StringIO()):
+            domain_to_commoncrawl.handle(t, wait_s=0, pause_s=0)
+        return t, req
+
+    def test_groups_urls_and_finds_subdomains(self):
+        crawl1 = self.rows(
+            ("https://example.com/", "20261106131331", "200", "text/html"),
+            ("https://example.com/", "20261107080942", "200", "text/html"),
+            ("https://files.example.com/docs/Plan.PDF#p2", "20261106000000", "200", "application/pdf"),
+            ("https://example.com/wp-login.php", "20261106000000", "403", "text/html"),
+            ("https://api.example.com/v2/users", "20261106000000", "200", "application/json"),
+            ("https://example.com/gone", "20261106000000", "404", "text/html"),
+            ("https://evil-example.com/x", "20261106000000", "200", "text/html"),
+            ("ftp://example.com/x", "20261106000000", "200", "text/html"),
+            ("http://example.com/wp-login.php", "20261106000000", "301", "text/html"),
+        )
+        crawl2 = self.rows(("https://example.com/", "20261005000000", "301", "text/html"))
+        t, req = self.run_lookup("Example.com.", self.resp(self.COLLINFO), self.resp(crawl1), self.resp(crawl2), self.resp(b"", 404), params={"crawls": 3})
+        edges = edges_of(t)
+        self.assertIn((INPUT_REF, "has_subdomain", "files.example.com"), edges)
+        self.assertIn((INPUT_REF, "has_subdomain", "api.example.com"), edges)
+        self.assertIn(("Files & documents · example.com", "contains", "https://files.example.com/docs/Plan.PDF"), edges)
+        self.assertIn(("Login & admin · example.com", "contains", "https://example.com/wp-login.php"), edges)
+        self.assertIn(("Other pages · example.com", "contains", "https://example.com/"), edges)
+        values = {e["value"] for e in doc(t)["entities"]}
+        self.assertFalse(values & {"https://example.com/gone", "https://evil-example.com/x", "ftp://example.com/x", "evil-example.com", "http://example.com/wp-login.php"})
+        home = next(e for e in doc(t)["entities"] if e["value"] == "https://example.com/")["properties"]
+        self.assertEqual((home["first_seen"], home["last_seen"], home["status"], home["captures"]), ("2026-10-05T00:00:00Z", "2026-11-07T08:09:42Z", "200", 3))
+        self.assertEqual(home["crawls"], "CC-MAIN-2026-47, CC-MAIN-2026-43")
+        self.assertEqual(t.data["url_count"], 4)
+        self.assertEqual(t.data["crawls_checked"], ["CC-MAIN-2026-47", "CC-MAIN-2026-43", "CC-MAIN-2026-39"])
+        self.assertIn("url=%2A.example.com", req.call_args_list[1][0][0])
+        self.assertIn("CC-MAIN-2026-47-index", req.call_args_list[1][0][0])
+
+    def test_busy_crawl_is_retried_then_skipped(self):
+        busy = self.resp(b"", 503)
+        ok = self.rows(("https://example.com/a", "20261106000000", "200", "text/html"))
+        t, req = self.run_lookup("example.com", self.resp(self.COLLINFO), busy, self.resp(ok), busy, busy, params={"crawls": 2})
+        self.assertEqual(req.call_count, 5)
+        self.assertEqual(t.data["crawls_checked"], ["CC-MAIN-2026-47"])
+        self.assertEqual(t.data["crawls_failed"], ["CC-MAIN-2026-43"])
+        self.assertEqual(t.data["url_count"], 1)
+
+    def test_fails_when_no_crawl_answers(self):
+        from osint_transform import TransformError
+
+        busy = self.resp(b"", 503)
+        with self.assertRaisesRegex(TransformError, "did not answer"):
+            self.run_lookup("example.com", self.resp(self.COLLINFO), busy, busy, params={"crawls": 1})
+
+    def test_nothing_found_adds_nothing(self):
+        t, _ = self.run_lookup("example.com", self.resp(self.COLLINFO), self.resp(b'{"message": "No Captures found"}', 404), params={"crawls": 1})
+        self.assertEqual(doc(t)["entities"], [])
+        self.assertIn("NOT mean", t.data["note"])
+
+    def test_url_cap_keeps_interesting_urls_first(self):
+        rows = [(f"https://example.com/page{i:03}", "20261106000000", "200", "text/html") for i in range(200)]
+        rows.append(("https://example.com/zz/backup.sql", "20261106000000", "200", "application/sql"))
+        t, _ = self.run_lookup("example.com", self.resp(self.COLLINFO), self.resp(self.rows(*rows)), params={"crawls": 1})
+        urls = [e["value"] for e in doc(t)["entities"] if e["type"] == "URL"]
+        self.assertEqual(len(urls), domain_to_commoncrawl.MAX_URLS)
+        self.assertIn("https://example.com/zz/backup.sql", urls)
+        self.assertEqual(t.data["url_count"], 201)
+
+    def test_rejects_bad_input_and_params(self):
+        from osint_transform import TransformError
+
+        with self.assertRaises(TransformError):
+            domain_to_commoncrawl.handle(transform("Domain", "not a domain/"), wait_s=0, pause_s=0)
+        with self.assertRaises(TransformError):
+            domain_to_commoncrawl.crawl_count(transform("Domain", "example.com", params={"crawls": "many"}))
+        self.assertEqual(domain_to_commoncrawl.crawl_count(transform("Domain", "example.com", params={"crawls": 99})), 12)
+
+    def test_categories(self):
+        c = domain_to_commoncrawl.category
+        self.assertEqual(c("https://example.com/backup.sql.gz"), "Files & documents")
+        self.assertEqual(c("https://example.com/Admin/index.php"), "Login & admin")
+        self.assertEqual(c("https://example.com/graphql"), "API endpoints")
+        self.assertEqual(c("https://example.com/rapid/x"), "Other pages")
 
 
 class RdapTests(unittest.TestCase):
@@ -759,11 +853,100 @@ class HttpHelperTests(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        with mock.patch.dict(os.environ), mock.patch("osint_transform._DEFAULT_OPENER", None):
+        with mock.patch.dict(os.environ, {"OSINT_ALLOW_PRIVATE_NETWORK": "1"}), mock.patch("osint_transform._DEFAULT_OPENER", None):
             os.environ.pop("OSINT_PROXY", None)
             with self.assertRaises(TransformError) as ctx:
                 http_request(f"http://127.0.0.1:{server.server_port}/", timeout=5)
         self.assertIn("refusing", str(ctx.exception))
+
+
+class PrivateNetworkTests(unittest.TestCase):
+    """Lookups only reach public addresses unless the app allows private ones."""
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for key in ("OSINT_PROXY", "OSINT_ALLOW_PRIVATE_NETWORK"):
+            os.environ.pop(key, None)
+        opener = mock.patch("osint_transform._DEFAULT_OPENER", None)
+        opener.start()
+        self.addCleanup(opener.stop)
+
+    def server(self, location=None):
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302 if location else 200)
+                if location:
+                    self.send_header("Location", location)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, *a):
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_port}/"
+
+    def test_classifies_hosts(self):
+        from osint_transform import PrivateAddressError, check_host
+
+        for bad in ("127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.9", "169.254.169.254", "[::1]", "::ffff:10.0.0.1",
+                    "fe80::1%en0", "100.64.0.1", "0.0.0.0", "localhost", "LOCALHOST.", "printer.local", "nas.lan", "db.internal"):
+            with self.assertRaises(PrivateAddressError, msg=bad):
+                check_host(bad)
+        for ok in ("1.1.1.1", "2606:4700:4700::1111", "example.com", "localhost.example.com"):
+            check_host(ok)
+
+    def test_local_server_is_refused_unless_allowed(self):
+        from osint_transform import TransformError, http_request
+
+        url = self.server()
+        with self.assertRaisesRegex(TransformError, "private network address"):
+            http_request(url, timeout=5)
+        os.environ["OSINT_ALLOW_PRIVATE_NETWORK"] = "1"
+        self.assertEqual(http_request(url, timeout=5).text(), "ok")
+
+    def test_redirect_to_a_private_address_is_refused(self):
+        import osint_transform
+        from osint_transform import TransformError, http_request
+
+        url = self.server(location="http://10.0.0.1/admin")
+        # Treat the test server's 127.0.0.1 as public so only the redirect target is private.
+        real = osint_transform.is_public_address
+        with mock.patch.object(osint_transform, "is_public_address", lambda a: a.startswith("127.") or real(a)):
+            with self.assertRaisesRegex(TransformError, "10.0.0.1 is a local or private"):
+                http_request(url, timeout=5)
+
+    def test_names_resolving_to_private_addresses_are_refused(self):
+        from osint_transform import PrivateAddressError, check_peer
+
+        class Sock:
+            closed = False
+
+            def getpeername(self):
+                return ("192.168.0.10", 80)
+
+            def close(self):
+                self.closed = True
+
+        sock = Sock()
+        with self.assertRaisesRegex(PrivateAddressError, r"rebind.example \(192.168.0.10\)"):
+            check_peer(sock, "rebind.example")
+        self.assertTrue(sock.closed)
+
+    def test_whois_connections_are_checked_too(self):
+        from osint_transform import TransformError, tcp_connect
+
+        with self.assertRaisesRegex(TransformError, "private network address"):
+            tcp_connect("127.0.0.1", 43, timeout=2)
 
 
 class ProxyTests(unittest.TestCase):
@@ -873,7 +1056,7 @@ class ProxyTests(unittest.TestCase):
             dead = s.getsockname()[1]
         with mock.patch.dict(os.environ, {"OSINT_PROXY": f"socks5h://127.0.0.1:{dead}"}):
             with self.assertRaises(TransformError) as ctx:
-                http_request("http://127.0.0.1:%d/" % self.web.server_address[1])
+                http_request("http://target.invalid/")
         self.assertIn("unreachable", str(ctx.exception))
 
     def test_whois_tcp_goes_through_socks5(self):

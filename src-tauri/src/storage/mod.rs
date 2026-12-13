@@ -135,23 +135,17 @@ fn tmp_path(path: &Path) -> PathBuf {
 
 fn write_db(path: &Path, snap: &CaseSnapshot) -> AppResult<()> {
     let mut conn = Connection::open(path).map_err(|e| storage_err("create case file", e))?;
-    conn.execute_batch("PRAGMA foreign_keys = ON;")
-        .map_err(|e| storage_err("configure", e))?;
+    conn.execute_batch("PRAGMA foreign_keys = ON;").map_err(|e| storage_err("configure", e))?;
     conn.execute_batch(SCHEMA_V1).map_err(|e| storage_err("create schema", e))?;
     conn.execute_batch(SCHEMA_V2).map_err(|e| storage_err("create schema", e))?;
-    conn.pragma_update(None, "user_version", SCHEMA_VERSION)
-        .map_err(|e| storage_err("set schema version", e))?;
+    conn.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(|e| storage_err("set schema version", e))?;
 
     let tx = conn.transaction().map_err(|e| storage_err("begin", e))?;
     {
-        let mut meta = tx
-            .prepare("INSERT INTO meta (key, value) VALUES (?1, ?2)")
-            .map_err(|e| storage_err("prepare meta", e))?;
-        for (k, v) in [
-            ("name", snap.name.as_str()),
-            ("app_version", env!("CARGO_PKG_VERSION")),
-            ("saved_at", &chrono::Utc::now().to_rfc3339()),
-        ] {
+        let mut meta = tx.prepare("INSERT INTO meta (key, value) VALUES (?1, ?2)").map_err(|e| storage_err("prepare meta", e))?;
+        for (k, v) in
+            [("name", snap.name.as_str()), ("app_version", env!("CARGO_PKG_VERSION")), ("saved_at", &chrono::Utc::now().to_rfc3339())]
+        {
             meta.execute(params![k, v]).map_err(|e| storage_err("write meta", e))?;
         }
 
@@ -229,18 +223,13 @@ pub fn load(path: &Path) -> AppResult<CaseSnapshot> {
     if !path.is_file() {
         return Err(AppError::NotFound(path.display().to_string()));
     }
-    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|e| storage_err("open case file", e))?;
-    let version: i64 = conn
-        .pragma_query_value(None, "user_version", |r| r.get(0))
-        .map_err(|e| storage_err("not a case file", e))?;
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| storage_err("open case file", e))?;
+    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(|e| storage_err("not a case file", e))?;
     if version == 0 {
         return Err(AppError::InvalidInput("not an libreOSINT case file".into()));
     }
     if version > SCHEMA_VERSION {
-        return Err(AppError::InvalidInput(format!(
-            "case file schema v{version} is newer than this app (v{SCHEMA_VERSION})"
-        )));
+        return Err(AppError::InvalidInput(format!("case file schema v{version} is newer than this app (v{SCHEMA_VERSION})")));
     }
 
     let name: String = conn
@@ -313,14 +302,7 @@ pub fn load(path: &Path) -> AppResult<CaseSnapshot> {
         if skipped.contains(&source_id) || skipped.contains(&target_id) {
             continue;
         }
-        edges.push(Edge {
-            id: parse_uuid(&id)?,
-            source_id,
-            target_id,
-            label,
-            transform_source,
-            timestamp: parse_time(&ts)?,
-        });
+        edges.push(Edge { id: parse_uuid(&id)?, source_id, target_id, label, transform_source, timestamp: parse_time(&ts)? });
     }
 
     let mut chat = Vec::new();
@@ -356,9 +338,7 @@ fn parse_uuid(s: &str) -> AppResult<Uuid> {
 }
 
 fn parse_time(s: &str) -> AppResult<chrono::DateTime<chrono::Utc>> {
-    chrono::DateTime::parse_from_rfc3339(s)
-        .map(|t| t.with_timezone(&chrono::Utc))
-        .map_err(|e| storage_err("bad timestamp", e))
+    chrono::DateTime::parse_from_rfc3339(s).map(|t| t.with_timezone(&chrono::Utc)).map_err(|e| storage_err("bad timestamp", e))
 }
 
 #[cfg(test)]
@@ -383,7 +363,13 @@ mod tests {
             edges: vec![edge],
             positions,
             chat: vec![
-                ChatMessage { id: "m1".into(), role: "user".into(), content: "Who runs example.com?".into(), meta: serde_json::Value::Null, created_at: chrono::Utc::now() },
+                ChatMessage {
+                    id: "m1".into(),
+                    role: "user".into(),
+                    content: "Who runs example.com?".into(),
+                    meta: serde_json::Value::Null,
+                    created_at: chrono::Utc::now(),
+                },
                 ChatMessage {
                     id: "m2".into(),
                     role: "assistant".into(),

@@ -45,16 +45,10 @@ fn unreachable(base: &str, e: reqwest::Error) -> AppError {
 /// Names of locally installed models (`GET /api/tags`).
 pub async fn models(raw_base: &str) -> AppResult<Vec<String>> {
     let base = base_url(raw_base)?;
-    let resp = client(Duration::from_secs(10))?
-        .get(format!("{base}/api/tags"))
-        .send()
-        .await
-        .map_err(|e| unreachable(&base, e))?;
+    let resp = client(Duration::from_secs(10))?.get(format!("{base}/api/tags")).send().await.map_err(|e| unreachable(&base, e))?;
     let body = read_json(resp, &base, "/api/tags").await?;
-    let mut names: Vec<String> = body["models"]
-        .as_array()
-        .map(|ms| ms.iter().filter_map(|m| m["name"].as_str().map(str::to_owned)).collect())
-        .unwrap_or_default();
+    let mut names: Vec<String> =
+        body["models"].as_array().map(|ms| ms.iter().filter_map(|m| m["name"].as_str().map(str::to_owned)).collect()).unwrap_or_default();
     names.sort();
     Ok(names)
 }
@@ -66,12 +60,8 @@ pub async fn chat(raw_base: &str, mut body: Value) -> AppResult<Value> {
         return Err(AppError::InvalidInput("Ollama chat request must be a JSON object".into()));
     };
     obj.insert("stream".into(), Value::Bool(false));
-    let resp = client(Duration::from_secs(600))?
-        .post(format!("{base}/api/chat"))
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| unreachable(&base, e))?;
+    let resp =
+        client(Duration::from_secs(600))?.post(format!("{base}/api/chat")).json(&body).send().await.map_err(|e| unreachable(&base, e))?;
     read_json(resp, &base, "/api/chat").await
 }
 
@@ -82,10 +72,8 @@ async fn read_json(resp: reqwest::Response, base: &str, path: &str) -> AppResult
     let text = resp.text().await.map_err(|e| unreachable(base, e))?;
     let json = serde_json::from_str::<Value>(&text).ok();
     if !status.is_success() {
-        let detail = json
-            .as_ref()
-            .and_then(|j| j["error"].as_str().map(str::to_owned))
-            .unwrap_or_else(|| text.trim().chars().take(200).collect());
+        let detail =
+            json.as_ref().and_then(|j| j["error"].as_str().map(str::to_owned)).unwrap_or_else(|| text.trim().chars().take(200).collect());
         let detail = if detail.is_empty() { "no details".to_owned() } else { detail };
         return Err(AppError::Unavailable(format!("Ollama {path} returned HTTP {status}: {detail}")));
     }
@@ -123,7 +111,10 @@ mod tests {
 
     #[tokio::test]
     async fn non_json_error_pages_report_the_http_status() {
-        let base = serve("HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/html\r\nContent-Length: 22\r\nConnection: close\r\n\r\n<html>upstream x</html").await;
+        let base = serve(
+            "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/html\r\nContent-Length: 22\r\nConnection: close\r\n\r\n<html>upstream x</html",
+        )
+        .await;
         let err = models(&base).await.unwrap_err();
         assert!(matches!(err, AppError::Unavailable(ref m) if m.contains("502") && m.contains("upstream")), "{err}");
     }

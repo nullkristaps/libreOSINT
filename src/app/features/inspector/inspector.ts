@@ -37,9 +37,12 @@ export function parsePropertyText(text: string): JsonValue {
   template: `
     @if (store.selected(); as e) {
       <dl class="kv">
-        <dt>Type</dt><dd><span class="type-dot" [style.background]="meta[e.type].color"></span>{{ meta[e.type].label }}</dd>
-        <dt>Value</dt><dd class="mono">{{ e.value }}</dd>
-        <dt>Created</dt><dd>{{ e.created_at }}</dd>
+        <dt>Type</dt>
+        <dd><span class="type-dot" [style.background]="meta[e.type].color"></span>{{ meta[e.type].label }}</dd>
+        <dt>Value</dt>
+        <dd class="mono">{{ e.value }}</dd>
+        <dt>Created</dt>
+        <dd>{{ e.created_at }}</dd>
       </dl>
 
       <h3>Links ({{ links().length }})</h3>
@@ -86,7 +89,9 @@ export function parsePropertyText(text: string): JsonValue {
       <h3>Tags</h3>
       <div class="tag-list">
         @for (t of e.tags; track t) {
-          <span class="tag">{{ t }}<button type="button" class="tag-x" [title]="'Remove tag ' + t" (click)="removeTag(e, t)">×</button></span>
+          <span class="tag"
+            >{{ t }}<button type="button" class="tag-x" [title]="'Remove tag ' + t" (click)="removeTag(e, t)">×</button></span
+          >
         }
         <input
           #tagInput
@@ -153,8 +158,10 @@ export function parsePropertyText(text: string): JsonValue {
             <span class="type-dot" [style.background]="colorOf(edge.target_id)"></span>{{ valueOf(edge.target_id) }}
           </button>
         </dd>
-        <dt>Source</dt><dd>{{ edge.transform_source }}</dd>
-        <dt>Updated</dt><dd>{{ edge.timestamp }}</dd>
+        <dt>Source</dt>
+        <dd>{{ edge.transform_source }}</dd>
+        <dt>Updated</dt>
+        <dd>{{ edge.timestamp }}</dd>
       </dl>
       <span class="link-actions">
         <button type="button" (click)="store.selectEdge(store.reverseEdge(edge.id)?.id ?? null)">⇄ Swap direction</button>
@@ -228,7 +235,11 @@ export class Inspector {
     const e = this.cur(stale);
     const key = keyInput.value.trim();
     if (!key) return;
-    this.store.updateEntity(e.id, { properties: { ...e.properties, [key]: parsePropertyText(valueInput.value) } }, `Add ${key} to ${e.value}`);
+    this.store.updateEntity(
+      e.id,
+      { properties: { ...e.properties, [key]: parsePropertyText(valueInput.value) } },
+      `Add ${key} to ${e.value}`,
+    );
     keyInput.value = '';
     valueInput.value = '';
     this.newKeyText.set('');

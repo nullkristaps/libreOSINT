@@ -2,7 +2,15 @@ import { coverageGaps, domainName, mentionedEntities, ranKey } from './chat-cont
 import { Entity, EntityType } from './entity';
 import { TransformManifestEntry } from './transform';
 
-const ent = (type: EntityType, value: string, id = value): Entity => ({ id, type, value, properties: {}, notes: '', tags: [], created_at: '' });
+const ent = (type: EntityType, value: string, id = value): Entity => ({
+  id,
+  type,
+  value,
+  properties: {},
+  notes: '',
+  tags: [],
+  created_at: '',
+});
 const tf = (id: string, input_types: EntityType[]): TransformManifestEntry => ({
   id,
   name: id,
@@ -14,8 +22,30 @@ const tf = (id: string, input_types: EntityType[]): TransformManifestEntry => ({
   rate_limit: { max_concurrent: 1, min_interval_ms: 0 },
   requires_keys: [],
 });
-const ALL: EntityType[] = ['Domain', 'Subdomain', 'IPv4', 'IPv6', 'Email', 'Phone_Number', 'Person', 'Alias', 'Organization', 'Social_Account', 'Location', 'URL', 'SSL_Cert', 'Port_Service', 'Collection'];
-const TRANSFORMS = [tf('domain_to_dns', ['Domain']), tf('domain_to_whois', ['Domain']), tf('web_search', ALL), tf('news_search', ALL), tf('username_to_accounts', ['Alias', 'Social_Account'])];
+const ALL: EntityType[] = [
+  'Domain',
+  'Subdomain',
+  'IPv4',
+  'IPv6',
+  'Email',
+  'Phone_Number',
+  'Person',
+  'Alias',
+  'Organization',
+  'Social_Account',
+  'Location',
+  'URL',
+  'SSL_Cert',
+  'Port_Service',
+  'Collection',
+];
+const TRANSFORMS = [
+  tf('domain_to_dns', ['Domain']),
+  tf('domain_to_whois', ['Domain']),
+  tf('web_search', ALL),
+  tf('news_search', ALL),
+  tf('username_to_accounts', ['Alias', 'Social_Account']),
+];
 
 describe('domainName', () => {
   it('drops the TLD', () => {
@@ -26,7 +56,12 @@ describe('domainName', () => {
 });
 
 describe('mentionedEntities', () => {
-  const graph = [ent('Domain', 'examplecorp.lv'), ent('Alias', 'jdoe'), ent('Person', 'Jane Doe'), ent('Collection', 'News · examplecorp.lv')];
+  const graph = [
+    ent('Domain', 'examplecorp.lv'),
+    ent('Alias', 'jdoe'),
+    ent('Person', 'Jane Doe'),
+    ent('Collection', 'News · examplecorp.lv'),
+  ];
 
   it('finds entities named in free text, including a domain by its bare name', () => {
     expect(mentionedEntities('Find everything about examplecorp.lv', graph).map((e) => e.value)).toEqual(['examplecorp.lv']);
@@ -54,7 +89,9 @@ describe('coverageGaps', () => {
 
   it('skips what already ran, this turn or earlier (seen as links from that lookup)', () => {
     const ran = new Set([ranKey('domain_to_whois', 'd1'), ranKey('web_search', 'examplecorp founder')]);
-    const edges = new Map([['x', { id: 'x', source_id: 'd1', target_id: 'ip', label: 'resolves_to', transform_source: 'domain_to_dns', timestamp: '' }]]);
+    const edges = new Map([
+      ['x', { id: 'x', source_id: 'd1', target_id: 'ip', label: 'resolves_to', transform_source: 'domain_to_dns', timestamp: '' }],
+    ]);
     const gaps = coverageGaps({ subjects: [domain], leads: [], transforms: TRANSFORMS, ran, edges });
     expect(gaps.some((g) => g.startsWith('domain_to_whois'))).toBe(false);
     expect(gaps.some((g) => g.startsWith('domain_to_dns'))).toBe(false);

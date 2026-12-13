@@ -292,6 +292,99 @@ def _socks_handlers(proxy: urllib.parse.SplitResult):
     return [urllib.request.ProxyHandler({}), SocksHTTPHandler(), SocksHTTPSHandler()]
 
 
+# -- public addresses only ---------------------------------------------------------------
+# Lookups reach the public internet. Without this, a page (or text the AI investigator read) could make a
+# lookup fetch http://192.168.1.1/ or http://localhost:8080/ from the user's machine, or redirect there.
+# The app sets OSINT_ALLOW_PRIVATE_NETWORK=1 only for lookups the user runs themself with the Network setting on.
+ALLOW_PRIVATE_ENV = "OSINT_ALLOW_PRIVATE_NETWORK"
+LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
+
+
+class PrivateAddressError(OSError):
+    pass
+
+
+def private_network_allowed() -> bool:
+    return os.environ.get(ALLOW_PRIVATE_ENV) == "1"
+
+
+def is_public_address(addr: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(addr.split("%", 1)[0].strip("[]"))
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast
+
+
+def _blocked(host: str, addr: Optional[str] = None) -> PrivateAddressError:
+    shown = f"{host} ({addr})" if addr and addr != host else host
+    return PrivateAddressError(
+        f"{shown} is a local or private network address; lookups only reach public addresses "
+        "(Settings > Network can allow it for lookups you run yourself)"
+    )
+
+
+def check_host(host: str) -> None:
+    """Refuse IP literals and local names outside the public internet, before connecting (any proxy mode)."""
+    if private_network_allowed():
+        return
+    h = (host or "").strip("[]").lower().rstrip(".")
+    try:
+        ipaddress.ip_address(h.split("%", 1)[0])
+    except ValueError:
+        if h == "localhost" or h.endswith(LOCAL_SUFFIXES):
+            raise _blocked(host)
+        return
+    if not is_public_address(h):
+        raise _blocked(host)
+
+
+def check_peer(sock: socket.socket, host: str) -> None:
+    """After a direct connection: refuse if the name resolved to a non-public address (also stops DNS rebinding)."""
+    if private_network_allowed():
+        return
+    addr = sock.getpeername()[0]
+    if not is_public_address(addr):
+        sock.close()
+        raise _blocked(host, addr)
+
+
+class _PublicOnly(urllib.request.BaseHandler):
+    """Runs before every request urllib opens, redirects included."""
+
+    def http_request(self, req):
+        try:
+            check_host(urllib.parse.urlsplit(req.full_url).hostname or "")
+        except PrivateAddressError as err:
+            raise urllib.error.URLError(err)
+        return req
+
+    https_request = http_request
+
+
+class _PeerChecked(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        if not getattr(self, "_tunnel_host", None):  # a proxy tunnel's peer is the proxy, not the target
+            check_peer(self.sock, self.host)
+
+
+class _CheckedHTTPSConnection(http.client.HTTPSConnection, _PeerChecked):
+    """TCP connect, peer check, then TLS (HTTPSConnection.connect calls _PeerChecked.connect first)."""
+
+
+class _CheckedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_PeerChecked, req)
+
+
+class _CheckedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_CheckedHTTPSConnection, req, context=self._context)
+
+
 class _RefuseFTP(urllib.request.FTPHandler):
     def ftp_open(self, req):
         raise urllib.error.URLError(f"refusing non-HTTP(S) URL {req.full_url} (it would not go through the proxy)")
@@ -312,12 +405,14 @@ def build_opener(*handlers: urllib.request.BaseHandler) -> urllib.request.Opener
     """urllib opener that honours OSINT_PROXY. Use this instead of urllib.request.build_opener in transforms."""
     raw = proxy_url()
     if not raw:
-        return urllib.request.build_opener(*_http_only(), *handlers)
+        # The peer check needs to see the target itself, so it is skipped when the system routes through a proxy.
+        checked = [] if urllib.request.getproxies() else [_CheckedHTTPHandler(), _CheckedHTTPSHandler()]
+        return urllib.request.build_opener(*_http_only(), _PublicOnly(), *checked, *handlers)
     proxy = urllib.parse.urlsplit(raw)
     if proxy.scheme in ("socks5", "socks5h"):
-        return urllib.request.build_opener(*_http_only(), *_socks_handlers(proxy), *handlers)
+        return urllib.request.build_opener(*_http_only(), _PublicOnly(), *_socks_handlers(proxy), *handlers)
     if proxy.scheme in ("http", "https"):
-        return urllib.request.build_opener(*_http_only(), urllib.request.ProxyHandler({"http": raw, "https": raw}), *handlers)
+        return urllib.request.build_opener(*_http_only(), _PublicOnly(), urllib.request.ProxyHandler({"http": raw, "https": raw}), *handlers)
     raise TransformError(f"unsupported proxy scheme {proxy.scheme!r} in {PROXY_ENV}")
 
 
@@ -326,8 +421,11 @@ def tcp_connect(host: str, port: int, timeout: float = 20.0) -> socket.socket:
     through SOCKS5, or an HTTP CONNECT tunnel. Never falls back to a direct connection when a proxy is set."""
     raw = proxy_url()
     try:
+        check_host(host)
         if not raw:
-            return socket.create_connection((host, port), timeout=timeout)
+            sock = socket.create_connection((host, port), timeout=timeout)
+            check_peer(sock, host)
+            return sock
         proxy = urllib.parse.urlsplit(raw)
         if proxy.scheme in ("socks5", "socks5h"):
             return socks5_connect(proxy, host, port, timeout)

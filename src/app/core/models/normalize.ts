@@ -119,7 +119,7 @@ function formatIPv6(groups: number[]): string {
   // Longest run (>= 2) of zero groups is compressed; ties go to the first run.
   let bestStart = -1;
   let bestLen = 0;
-  for (let i = 0; i < 8; ) {
+  for (let i = 0; i < 8;) {
     if (groups[i] !== 0) {
       i++;
       continue;
@@ -156,9 +156,24 @@ function normalizeUrl(v: string): string {
 
 /** Hosts whose profile handles are case-insensitive, so the whole path can be lowercased. */
 const CASE_INSENSITIVE_HOSTS = new Set([
-  'x.com', 'instagram.com', 'github.com', 'gitlab.com', 'reddit.com', 'linkedin.com', 'facebook.com',
-  'tiktok.com', 't.me', 'threads.net', 'bsky.app', 'pinterest.com', 'twitch.tv', 'medium.com',
-  'keybase.io', 'snapchat.com', 'vk.com', 'telegram.me',
+  'x.com',
+  'instagram.com',
+  'github.com',
+  'gitlab.com',
+  'reddit.com',
+  'linkedin.com',
+  'facebook.com',
+  'tiktok.com',
+  't.me',
+  'threads.net',
+  'bsky.app',
+  'pinterest.com',
+  'twitch.tv',
+  'medium.com',
+  'keybase.io',
+  'snapchat.com',
+  'vk.com',
+  'telegram.me',
 ]);
 const HOST_ALIASES: Record<string, string> = { 'twitter.com': 'x.com', 'telegram.me': 't.me', 'fb.com': 'facebook.com' };
 const FEDIVERSE = /^@([a-z0-9_.-]+)@([a-z0-9-]+(?:\.[a-z0-9-]+)+)$/i;
@@ -190,10 +205,24 @@ export interface SocialAccountInfo {
 }
 
 const PLATFORM_NAMES: Record<string, string> = {
-  'x.com': 'X', 'instagram.com': 'Instagram', 'github.com': 'GitHub', 'gitlab.com': 'GitLab', 'reddit.com': 'Reddit',
-  'linkedin.com': 'LinkedIn', 'facebook.com': 'Facebook', 'tiktok.com': 'TikTok', 't.me': 'Telegram',
-  'threads.net': 'Threads', 'bsky.app': 'Bluesky', 'youtube.com': 'YouTube', 'twitch.tv': 'Twitch',
-  'medium.com': 'Medium', 'pinterest.com': 'Pinterest', 'keybase.io': 'Keybase', 'snapchat.com': 'Snapchat', 'vk.com': 'VK',
+  'x.com': 'X',
+  'instagram.com': 'Instagram',
+  'github.com': 'GitHub',
+  'gitlab.com': 'GitLab',
+  'reddit.com': 'Reddit',
+  'linkedin.com': 'LinkedIn',
+  'facebook.com': 'Facebook',
+  'tiktok.com': 'TikTok',
+  't.me': 'Telegram',
+  'threads.net': 'Threads',
+  'bsky.app': 'Bluesky',
+  'youtube.com': 'YouTube',
+  'twitch.tv': 'Twitch',
+  'medium.com': 'Medium',
+  'pinterest.com': 'Pinterest',
+  'keybase.io': 'Keybase',
+  'snapchat.com': 'Snapchat',
+  'vk.com': 'VK',
 };
 
 /** Derive platform / handle / profile URL from a (normalized) Social_Account value, for entity properties. */
@@ -251,7 +280,11 @@ function normalizeLocation(v: string): string | null {
     const [lat, lon] = coords.map(canonNumber);
     return Math.abs(Number(lat)) <= 90 && Math.abs(Number(lon)) <= 180 ? `${lat}, ${lon}` : null;
   }
-  return v.replace(/\s+/g, ' ').replace(/\s*,\s*/g, ', ').trim().toLowerCase();
+  return v
+    .replace(/\s+/g, ' ')
+    .replace(/\s*,\s*/g, ', ')
+    .trim()
+    .toLowerCase();
 }
 
 // --- derived properties ----------------------------------------------------------------

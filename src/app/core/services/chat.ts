@@ -234,7 +234,8 @@ export class ChatService {
       convo.push({ role: 'assistant', content: msg.content ?? '', ...(calls.length ? { tool_calls: calls } : {}) });
       if (!calls.length) {
         // Small models stop after the first result. In thorough mode, send them back while leads are unchecked.
-        const gaps = t.thorough && nudges < MAX_COVERAGE_NUDGES && step < t.maxSteps - 1 ? this.coverage(t.prompt, t.before, t.manifest) : [];
+        const gaps =
+          t.thorough && nudges < MAX_COVERAGE_NUDGES && step < t.maxSteps - 1 ? this.coverage(t.prompt, t.before, t.manifest) : [];
         if (gaps.length) {
           nudges++;
           this.addCoverageStep(t.replyId, gaps);
@@ -284,7 +285,11 @@ export class ChatService {
     let roundThought = '';
     const startRound = (name?: string) => {
       round++;
-      stepId = this.addStep(t.replyId, { kind: 'thinking', name: name ?? (round === 1 ? 'Thinking' : `Thinking · step ${round}`), status: 'running' });
+      stepId = this.addStep(t.replyId, {
+        kind: 'thinking',
+        name: name ?? (round === 1 ? 'Thinking' : `Thinking · step ${round}`),
+        status: 'running',
+      });
       stepAnswered = false;
       roundCalls = 0;
       roundThought = '';
@@ -372,7 +377,8 @@ export class ChatService {
         }
         const answer = typeof res['result'] === 'string' ? res['result'] : '';
         if (res['is_error']) throw new Error(claudeErrorMessage(answer, signedOut));
-        const gaps = t.thorough && nudges < MAX_COVERAGE_NUDGES && toolCalls < maxCalls ? this.coverage(t.prompt, t.before, t.manifest) : [];
+        const gaps =
+          t.thorough && nudges < MAX_COVERAGE_NUDGES && toolCalls < maxCalls ? this.coverage(t.prompt, t.before, t.manifest) : [];
         if (gaps.length) {
           nudges++;
           this.addCoverageStep(t.replyId, gaps);
@@ -450,7 +456,9 @@ export class ChatService {
       const p = m.meta?.proposals.find((x) => x.id === id);
       if (p?.kind !== 'entity') continue;
       if (p.status !== 'applied' && applyDeps) this.applyProposal(m.id, p.id);
-      const again = this.messages().find((x) => x.id === m.id)?.meta?.proposals.find((x) => x.id === id);
+      const again = this.messages()
+        .find((x) => x.id === m.id)
+        ?.meta?.proposals.find((x) => x.id === id);
       if (again?.kind === 'entity' && again.applied_entity_id) return again.applied_entity_id;
       throw new Error(`depends on ${id}, which could not be applied`);
     }
@@ -494,7 +502,11 @@ export class ChatService {
       if (!this.settings.autoApply()) {
         const id = this.addProposal(messageId, { kind: 'entity', args: a });
         return {
-          result: { status: 'proposed_for_review', proposal_id: id, note: 'Not on the graph yet; the user will review it. You may use proposal_id as source_id/entity_id.' },
+          result: {
+            status: 'proposed_for_review',
+            proposal_id: id,
+            note: 'Not on the graph yet; the user will review it. You may use proposal_id as source_id/entity_id.',
+          },
           summary: `proposed ${a.entity_type} ${a.value}`,
         };
       }
@@ -536,7 +548,7 @@ export class ChatService {
       const res = await this.transforms.run(
         name,
         { type: input.type, value: target?.value ?? input.value, id: target?.id, properties: target?.properties ?? input.properties },
-        { jobId, params },
+        { jobId, params, byAi: true },
       );
       this.throwIfCancelled();
       let added: IngestResult | undefined;
@@ -557,7 +569,10 @@ export class ChatService {
    * - otherwise a value valid for the type becomes that entity (e.g. a person's name);
    * - anything else gets its own "Search · <query>" branch.
    */
-  private searchInput(query: string, type: EntityType): { input: { type: EntityType; value: string; properties?: Record<string, JsonValue> }; params?: Record<string, JsonValue> } {
+  private searchInput(
+    query: string,
+    type: EntityType,
+  ): { input: { type: EntityType; value: string; properties?: Record<string, JsonValue> }; params?: Record<string, JsonValue> } {
     const exact = this.tools.findEntity(query, type) ?? this.tools.findEntity(query);
     if (exact) return { input: exact };
     const mentioned = mentionedEntities(query, this.store.entities().values())[0];
@@ -681,7 +696,6 @@ export class ChatService {
     if (found) return found.value;
     return UUID.test(ref) ? 'unknown entity' : ref;
   }
-
 }
 
 /** Earlier turns go into the first message: each Claude Code run starts fresh and saves nothing. */
@@ -718,9 +732,12 @@ export function summarizeTransform(res: TransformResponse, added?: IngestResult,
     ...(added
       ? { added_to_graph: { input_entity_id: inputId, new_entities: added.created, updated_entities: added.merged, links: added.edges } }
       : { added_to_graph: false }),
-    entities: res.entities
-      .slice(0, 60)
-      .map((e) => ({ ...(added?.ids[e.ref] ? { id: added.ids[e.ref] } : {}), type: e.type, value: e.value, properties: e.properties ?? {} })),
+    entities: res.entities.slice(0, 60).map((e) => ({
+      ...(added?.ids[e.ref] ? { id: added.ids[e.ref] } : {}),
+      type: e.type,
+      value: e.value,
+      properties: e.properties ?? {},
+    })),
     entity_count: res.entities.length,
     links: (res.edges ?? []).slice(0, 60).map((e) => `${byRef.get(e.source) ?? 'input'} —${e.label}→ ${byRef.get(e.target) ?? 'input'}`),
     messages: (res.messages ?? []).map((m) => `${m.level}: ${m.text}`),

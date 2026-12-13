@@ -28,7 +28,11 @@ body {
   height: 100%;
   background: var(--bg);
   color: var(--fg);
-  font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font:
+    13px/1.4 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
 }
 button,
 select {
@@ -858,4 +862,11 @@ kbd {
   border-color: #7c3aed;
   color: #7c3aed;
   background: color-mix(in srgb, #7c3aed 8%, transparent);
+}
+
+.setting-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
 }

@@ -23,11 +23,7 @@ export type MenuEntry = MenuAction | 'separator';
         @if (item === 'separator') {
           <li class="menu-separator" role="separator"></li>
         } @else {
-          <li
-            role="none"
-            class="ctx-item-wrap"
-            (mouseenter)="openSub.set(item.children ? $index : null)"
-          >
+          <li role="none" class="ctx-item-wrap" (mouseenter)="openSub.set(item.children ? $index : null)">
             <button
               type="button"
               role="menuitem"

@@ -101,7 +101,12 @@ export class Menubar {
         { label: 'Save', shortcut: 'mod+s', action: () => this.caseFile.save() },
         { label: 'Save As…', shortcut: 'mod+shift+s', action: () => this.caseFile.saveAs() },
         'separator',
-        { label: 'Export report (Markdown)…', shortcut: 'mod+shift+e', action: () => this.exporter.export('markdown'), disabled: this.cannotExport },
+        {
+          label: 'Export report (Markdown)…',
+          shortcut: 'mod+shift+e',
+          action: () => this.exporter.export('markdown'),
+          disabled: this.cannotExport,
+        },
         { label: 'Export image (PNG)…', action: () => this.exporter.export('png'), disabled: this.cannotExport },
         { label: 'Export GraphML…', action: () => this.exporter.export('graphml'), disabled: this.cannotExport },
         { label: 'Export CSV…', action: () => this.exporter.export('csv'), disabled: this.cannotExport },
@@ -217,5 +222,4 @@ export class Menubar {
     const n = links.incoming.length + links.outgoing.length;
     this.log.log('info', 'canvas', `Deleted ${e.type} ${e.value}${n ? ` and ${n} link${n === 1 ? '' : 's'}` : ''}`);
   }
-
 }

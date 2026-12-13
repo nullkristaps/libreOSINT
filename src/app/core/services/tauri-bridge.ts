@@ -203,8 +203,9 @@ export class TauriBridge {
     entity: TransformInput,
     params: Record<string, JsonValue> = {},
     proxy: string | null = null,
+    allowPrivate = false,
   ): Promise<TransformResponse> {
-    return this.invoke<TransformResponse>('transform_run', { jobId, transformId, entity, params, proxy });
+    return this.invoke<TransformResponse>('transform_run', { jobId, transformId, entity, params, proxy, allowPrivate });
   }
 
   async transformFolders(): Promise<TransformFolders | null> {

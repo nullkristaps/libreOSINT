@@ -29,8 +29,16 @@ describe('entityKey', () => {
 describe('socialAccountInfo', () => {
   it('derives platform, handle and profile URL', () => {
     expect(socialAccountInfo('https://twitter.com/JDoe')).toEqual({ platform: 'X', handle: 'jdoe', profile_url: 'https://x.com/jdoe' });
-    expect(socialAccountInfo('linkedin.com/in/Jane-Doe')).toEqual({ platform: 'LinkedIn', handle: 'jane-doe', profile_url: 'https://linkedin.com/in/jane-doe' });
-    expect(socialAccountInfo('@alice@infosec.exchange')).toEqual({ platform: 'Fediverse (infosec.exchange)', handle: 'alice', profile_url: 'https://infosec.exchange/@alice' });
+    expect(socialAccountInfo('linkedin.com/in/Jane-Doe')).toEqual({
+      platform: 'LinkedIn',
+      handle: 'jane-doe',
+      profile_url: 'https://linkedin.com/in/jane-doe',
+    });
+    expect(socialAccountInfo('@alice@infosec.exchange')).toEqual({
+      platform: 'Fediverse (infosec.exchange)',
+      handle: 'alice',
+      profile_url: 'https://infosec.exchange/@alice',
+    });
     expect(socialAccountInfo('tiktok.com/@Bob')!.platform).toBe('TikTok');
   });
 

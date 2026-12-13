@@ -53,7 +53,11 @@ export class CaseFile {
         this.path.set(path);
         this.log.log('info', 'case', `Opened ${path} (${snap.entities.length} entities, ${snap.edges.length} links)`);
         if (snap.skipped_entities) {
-          this.log.log('warn', 'case', `${snap.skipped_entities} entit${snap.skipped_entities === 1 ? 'y' : 'ies'} of removed types (e.g. ASN, Hash) were left out; saving will drop them from the file`);
+          this.log.log(
+            'warn',
+            'case',
+            `${snap.skipped_entities} entit${snap.skipped_entities === 1 ? 'y' : 'ies'} of removed types (e.g. ASN, Hash) were left out; saving will drop them from the file`,
+          );
         }
       } else {
         const file = await pickBrowserFile();
@@ -85,7 +89,12 @@ export class CaseFile {
       if (!path) return;
       // Name the investigation after the file when it is still untitled.
       if (this.store.caseName().startsWith('Untitled')) {
-        this.store.caseName.set(path.split(/[\\/]/).pop()!.replace(/\.case$/i, ''));
+        this.store.caseName.set(
+          path
+            .split(/[\\/]/)
+            .pop()!
+            .replace(/\.case$/i, ''),
+        );
       }
       await this.writeTo(path);
       this.path.set(path);
@@ -126,7 +135,12 @@ export class CaseFile {
 }
 
 function slug(name: string): string {
-  return name.trim().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'investigation';
+  return (
+    name
+      .trim()
+      .replace(/[^\w.-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'investigation'
+  );
 }
 
 function downloadJson(filename: string, data: unknown): void {

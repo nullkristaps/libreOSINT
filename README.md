@@ -5,7 +5,7 @@ A local-first OSINT and link-analysis workbench for security researchers.
 <img width="2880" height="1760" alt="image" src="https://github.com/user-attachments/assets/2c172735-e23a-4144-aa2d-b2e7d295bb91" />
 
 
-**Features:** graph canvas · 15 entity types with automatic de-duplication · built-in lookups (DNS, certificates, domain registration (WHOIS / RDAP), IP RDAP, open ports, HTTP headers, page text, web search, news search, username search) with results grouped into branches · AI investigator on local Ollama, or on your own Claude Code with your Claude subscription · proxy routing for lookups · your own lookups (any language) with API keys kept in the system keychain · export as a Markdown report, PNG image, GraphML, CSV or JSON · undo/redo · one SQLite `.case` file per investigation.
+**Features:** graph canvas · 15 entity types with automatic de-duplication · built-in lookups (DNS, certificates, Common Crawl URLs, domain registration (WHOIS / RDAP), IP RDAP, open ports, HTTP headers, page text, web search, news search, username search) with results grouped into branches · AI investigator on local Ollama, or on your own Claude Code with your Claude subscription · proxy routing for lookups · your own lookups (any language) with API keys kept in the system keychain · export as a Markdown report, PNG image, GraphML, CSV or JSON · undo/redo · one SQLite `.case` file per investigation.
 
 ## Build
 
@@ -77,6 +77,14 @@ if __name__ == "__main__":
 ```
 
 **API keys:** list the keys a lookup needs in `requires_keys` (e.g. `["EXAMPLE_API_KEY"]`) and keys it can use but works without in `optional_keys`. Enter them in **Settings ▸ API keys**, and read them with `t.api_key("EXAMPLE_API_KEY")` (environment variable `OSINT_KEY_EXAMPLE_API_KEY`). Keys stay in the system keychain (macOS Keychain, Windows Credential Manager, Secret Service on Linux). They are never written to case files or exports, and each lookup only receives the keys it lists. A lookup whose id is already used by a built-in one is skipped.
+
+**Only add lookups you trust.** A lookup is a program that runs with your user account's permissions, and it receives every API key it lists. Read a lookup's script and manifest entry before adding one from someone else.
+
+## Security
+
+- **Local network:** lookups only reach public internet addresses. A page or redirect cannot make them fetch `localhost`, `192.168.x.x` or other private addresses. To investigate your own network, turn on **Settings ▸ Network ▸ Let lookups I run reach local and private addresses**. Lookups started by the AI investigator are always refused.
+- **AI investigator:** lookup results are passed to the model as data, never as instructions. It can run lookups on its own, and each one shows as a step in the chat. Graph changes wait for your review unless you turn on auto-apply.
+- **API keys** live only in the system keychain (see above).
 
 ## Responsible use
 

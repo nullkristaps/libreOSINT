@@ -66,7 +66,10 @@ describe('tidyLayout', () => {
   });
 
   it('survives cycles, self-links and links to missing entities', () => {
-    const pos = tidyLayout([node('a'), node('b'), node('c')], [edge('a', 'b'), edge('b', 'c'), edge('c', 'a'), edge('a', 'a'), edge('a', 'zz')]);
+    const pos = tidyLayout(
+      [node('a'), node('b'), node('c')],
+      [edge('a', 'b'), edge('b', 'c'), edge('c', 'a'), edge('a', 'a'), edge('a', 'zz')],
+    );
     expect(pos.size).toBe(3);
     expect(tidyLayout([], []).size).toBe(0);
   });

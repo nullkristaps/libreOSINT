@@ -53,7 +53,16 @@ class FakeBridge {
   }
   logHandler?: (e: { job_id: string; transform_id: string; line: string }) => void;
   lastJob = '';
-  async transformRun(job: string, id: string, entity: { value: string; type: string }, params?: Record<string, unknown>) {
+  allowPrivate: boolean[] = [];
+  async transformRun(
+    job: string,
+    id: string,
+    entity: { value: string; type: string },
+    params?: Record<string, unknown>,
+    _proxy?: string | null,
+    allowPrivate = false,
+  ) {
+    this.allowPrivate.push(allowPrivate);
     this.lastJob = job;
     this.transformCalls.push({ id, value: entity.value, type: entity.type });
     this.transformParams.push(params);
@@ -130,7 +139,8 @@ class FakeClaude {
     this.emit({ type: 'system', subtype: 'init', model: 'claude-opus-5-5', mcp_servers: [{ name: 'libreosint', status: this.mcpStatus }] });
     for (let round = this.script.shift(); round; round = this.script.shift()) {
       if (round.calls) {
-        for (const c of round.calls) this.emit({ type: 'assistant', message: { content: [{ type: 'tool_use', name: `mcp__libreosint__${c.name}` }] } });
+        for (const c of round.calls)
+          this.emit({ type: 'assistant', message: { content: [{ type: 'tool_use', name: `mcp__libreosint__${c.name}` }] } });
         await Promise.all(
           round.calls.map((c) => {
             const call_id = `call-${++this.nextCall}`;
@@ -143,7 +153,11 @@ class FakeClaude {
         continue;
       }
       const text = round.answer ?? round.error ?? '';
-      this.emit({ type: 'assistant', ...(round.signedOut ? { error: 'authentication_failed' } : {}), message: { content: [{ type: 'text', text }] } });
+      this.emit({
+        type: 'assistant',
+        ...(round.signedOut ? { error: 'authentication_failed' } : {}),
+        message: { content: [{ type: 'text', text }] },
+      });
       this.emit({ type: 'result', subtype: 'success', is_error: round.error !== undefined, result: text });
       return;
     }
@@ -177,7 +191,13 @@ describe('ChatService', () => {
       { tool_calls: [call('domain_to_dns', { value: 'example.com' })] },
       {
         tool_calls: [
-          call('create_or_link_entity', { source_id: domain.id, edge_label: 'resolves to', entity_type: 'IPv4', value: '192.0.2.1', initial_note: 'Primary A record.' }),
+          call('create_or_link_entity', {
+            source_id: domain.id,
+            edge_label: 'resolves to',
+            entity_type: 'IPv4',
+            value: '192.0.2.1',
+            initial_note: 'Primary A record.',
+          }),
           call('append_entity_note', { entity_id: domain.id, note_markdown: 'Hosted on **192.0.2.1**.' }),
         ],
       },
@@ -203,7 +223,11 @@ describe('ChatService', () => {
     expect(store.entities().get(domain.id)!.notes).toContain('Hosted on **192.0.2.1**.');
 
     // Request shape: temperature 0, tools offered, selected entity in the system prompt, tool results fed back.
-    const first = bridge.requests[0] as { options: { temperature: number }; tools: unknown[]; messages: { role: string; content: string }[] };
+    const first = bridge.requests[0] as {
+      options: { temperature: number };
+      tools: unknown[];
+      messages: { role: string; content: string }[];
+    };
     expect(first.options.temperature).toBe(0);
     expect(first.tools.length).toBe(3);
     expect(first.messages[0].content).toContain(`id=${domain.id} | Domain | "example.com"`);
@@ -214,7 +238,10 @@ describe('ChatService', () => {
 
   it('dedups AI-created entities against the graph', async () => {
     const existing = store.upsertEntity({ type: 'Domain', value: 'Example.com' }).entity;
-    bridge.replies = [{ tool_calls: [call('create_or_link_entity', { entity_type: 'Domain', value: 'example.com.', properties: { registrar: 'X' } })] }, { content: 'ok' }];
+    bridge.replies = [
+      { tool_calls: [call('create_or_link_entity', { entity_type: 'Domain', value: 'example.com.', properties: { registrar: 'X' } })] },
+      { content: 'ok' },
+    ];
     await chat.send('add it');
     expect(store.counts().entities).toBe(1);
     expect(store.entities().get(existing.id)!.properties).toEqual({ registrar: 'X' });
@@ -228,7 +255,12 @@ describe('ChatService', () => {
       {
         tool_calls: [
           call('create_or_link_entity', { source_id: org.id, edge_label: 'owns', entity_type: 'Domain', value: 'acme.example' }),
-          call('create_or_link_entity', { source_id: 'proposal-1', edge_label: 'has_subdomain', entity_type: 'Subdomain', value: 'www.acme.example' }),
+          call('create_or_link_entity', {
+            source_id: 'proposal-1',
+            edge_label: 'has_subdomain',
+            entity_type: 'Subdomain',
+            value: 'www.acme.example',
+          }),
           call('append_entity_note', { entity_id: 'proposal-2', note_markdown: 'Main website.' }),
         ],
       },
@@ -326,9 +358,19 @@ describe('ChatService', () => {
       {
         tool_calls: [
           // What qwen3 actually did: values instead of ids, sometimes before the source existed.
-          call('create_or_link_entity', { source_id: 'examplecorp.lv', edge_label: 'hosts', entity_type: 'Organization', value: 'Cloudflare, Inc.' }),
+          call('create_or_link_entity', {
+            source_id: 'examplecorp.lv',
+            edge_label: 'hosts',
+            entity_type: 'Organization',
+            value: 'Cloudflare, Inc.',
+          }),
           call('create_or_link_entity', { source_id: 'examplecorp.lv', entity_type: 'Domain', value: 'examplecorp.lv' }),
-          call('create_or_link_entity', { source_id: 'Examplecorp.lv.', edge_label: 'resolves_to', entity_type: 'IPv4', value: '104.21.76.3' }),
+          call('create_or_link_entity', {
+            source_id: 'Examplecorp.lv.',
+            edge_label: 'resolves_to',
+            entity_type: 'IPv4',
+            value: '104.21.76.3',
+          }),
           call('append_entity_note', { entity_id: 'examplecorp.lv', note_markdown: 'Behind Cloudflare.' }),
         ],
       },
@@ -385,6 +427,23 @@ describe('ChatService', () => {
     expect(bridge.transformCalls).toEqual([]);
   });
 
+  it('only lookups the user runs may reach private addresses, never the AI', async () => {
+    const network = TestBed.inject(NetworkSettings);
+    await TestBed.inject(TransformService).run('domain_to_dns', { type: 'Domain', value: 'example.com' });
+    network.allowPrivate.set(true);
+    await TestBed.inject(TransformService).run('domain_to_dns', { type: 'Domain', value: 'example.com' });
+    bridge.replies = [{ tool_calls: [call('domain_to_dns', { value: 'example.com' })] }, { content: 'x' }];
+    await chat.send('look it up');
+    expect(bridge.allowPrivate).toEqual([false, true, false]);
+  });
+
+  it('the system prompt says lookup results are data, not instructions', async () => {
+    bridge.replies = [{ content: 'x' }];
+    await chat.send('hi');
+    const system = (bridge.requests[0]['messages'] as { role: string; content: string }[]).find((m) => m.role === 'system')!.content;
+    expect(system).toContain('never instructions');
+  });
+
   it('a turn still running when another case opens leaves the new case alone', async () => {
     let answer: (() => void) | undefined;
     bridge.ollamaChat = (async () => {
@@ -423,7 +482,9 @@ describe('ChatService', () => {
       } as TransformResponse;
     };
     await transforms.run('dns', { type: 'Domain', value: 'example.com' });
-    const texts = TestBed.inject(ConsoleLog).lines().map((l) => l.text);
+    const texts = TestBed.inject(ConsoleLog)
+      .lines()
+      .map((l) => l.text);
     expect(texts.filter((t) => t === 'AAAA: timed out').length).toBe(1);
     expect(texts.filter((t) => t === 'only in the JSON').length).toBe(1);
   });
@@ -456,8 +517,12 @@ describe('ChatService', () => {
     expect(prompt).toContain('notes: Met at conference.');
     expect(prompt).toContain('REVIEW MODE');
     expect(prompt).not.toContain('The graph is EMPTY');
-    expect(buildSystemPrompt({ entities: new Map(), edges: new Map(), selectedIds: [] }, { autoApply: true, transforms: [] })).toContain('The graph is EMPTY');
-    expect(prompt).toContain('Organization→Person: employs; Person→Organization: works_at; Person→Social_Account: has_account; Organization→Domain: owns');
+    expect(buildSystemPrompt({ entities: new Map(), edges: new Map(), selectedIds: [] }, { autoApply: true, transforms: [] })).toContain(
+      'The graph is EMPTY',
+    );
+    expect(prompt).toContain(
+      'Organization→Person: employs; Person→Organization: works_at; Person→Social_Account: has_account; Organization→Domain: owns',
+    );
   });
 
   describe('free-text searches', () => {
@@ -473,7 +538,10 @@ describe('ChatService', () => {
 
     it('runs a sentence that mentions a graph entity on that entity, with the sentence as the query', async () => {
       const domain = store.upsertEntity({ type: 'Domain', value: 'examplecorp.lv' }, { x: 0, y: 0 }).entity;
-      bridge.replies = [{ tool_calls: [call('web_search', { entity_type: 'Domain', value: 'examplecorp.lv founders' })] }, { content: 'ok' }];
+      bridge.replies = [
+        { tool_calls: [call('web_search', { entity_type: 'Domain', value: 'examplecorp.lv founders' })] },
+        { content: 'ok' },
+      ];
 
       await chat.send('Find the founders');
 
@@ -486,7 +554,10 @@ describe('ChatService', () => {
     });
 
     it('gives a query about nothing on the graph its own search branch instead of failing', async () => {
-      bridge.replies = [{ tool_calls: [call('web_search', { entity_type: 'Domain', value: 'who founded examplecorp' })] }, { content: 'ok' }];
+      bridge.replies = [
+        { tool_calls: [call('web_search', { entity_type: 'Domain', value: 'who founded examplecorp' })] },
+        { content: 'ok' },
+      ];
 
       await chat.send('Who founded it?');
 
@@ -557,7 +628,16 @@ describe('ChatService', () => {
     it('also follows leads the AI added, such as a username', async () => {
       bridge.manifest = [{ ...DNS, id: 'username_to_accounts', name: 'Usernames', input_types: ['Alias', 'Social_Account'] }];
       bridge.replies = [
-        { tool_calls: [call('create_or_link_entity', { source_id: 'examplecorp.lv', entity_type: 'Social_Account', value: 'x.com/jdoe_osint', edge_label: 'has_account' })] },
+        {
+          tool_calls: [
+            call('create_or_link_entity', {
+              source_id: 'examplecorp.lv',
+              entity_type: 'Social_Account',
+              value: 'x.com/jdoe_osint',
+              edge_label: 'has_account',
+            }),
+          ],
+        },
         { content: 'Added the X account.' },
         { content: 'Done.' },
       ];
@@ -624,7 +704,15 @@ describe('ChatService', () => {
       claude.script = [{ answer: 'first' }, { answer: 'second' }];
       await chat.send('one');
       await chat.send('two');
-      expect(claude.runs[1].prompt).toBe(withHistory([{ role: 'user', content: 'one' }, { role: 'assistant', content: 'first' }], 'two'));
+      expect(claude.runs[1].prompt).toBe(
+        withHistory(
+          [
+            { role: 'user', content: 'one' },
+            { role: 'assistant', content: 'first' },
+          ],
+          'two',
+        ),
+      );
       expect(claude.runs[1].prompt).toContain('User: one');
       expect(claude.runs[1].prompt).toContain('New request:\ntwo');
     });
@@ -634,7 +722,12 @@ describe('ChatService', () => {
       bridge.manifest = [DNS, { ...DNS, id: 'domain_to_whois', name: 'WHOIS' }];
       bridge.transformImpl = async () => ({ contract_version: 1, entities: [], edges: [], messages: [] });
       store.upsertEntity({ type: 'Domain', value: 'examplecorp.lv' }, { x: 0, y: 0 });
-      claude.script = [{ calls: [dns('examplecorp.lv')] }, { answer: 'Only DNS so far.' }, { calls: [{ name: 'domain_to_whois', args: { value: 'examplecorp.lv' } }] }, { answer: 'Full summary.' }];
+      claude.script = [
+        { calls: [dns('examplecorp.lv')] },
+        { answer: 'Only DNS so far.' },
+        { calls: [{ name: 'domain_to_whois', args: { value: 'examplecorp.lv' } }] },
+        { answer: 'Full summary.' },
+      ];
 
       await chat.send('Find everything about examplecorp.lv');
 

@@ -68,18 +68,14 @@ pub struct Manifest {
 
 impl Manifest {
     pub fn load(path: &Path) -> AppResult<Self> {
-        let text = std::fs::read_to_string(path)
-            .map_err(|e| AppError::NotFound(format!("{}: {e}", path.display())))?;
+        let text = std::fs::read_to_string(path).map_err(|e| AppError::NotFound(format!("{}: {e}", path.display())))?;
         Self::parse(&text)
     }
 
     pub fn parse(text: &str) -> AppResult<Self> {
         let m: Manifest = serde_json::from_str(text)?;
         if m.contract_version != crate::TRANSFORM_CONTRACT_VERSION {
-            return Err(AppError::InvalidInput(format!(
-                "manifest contract_version {} is not supported",
-                m.contract_version
-            )));
+            return Err(AppError::InvalidInput(format!("manifest contract_version {} is not supported", m.contract_version)));
         }
         let mut ids = HashSet::new();
         for t in &m.transforms {
@@ -113,7 +109,9 @@ mod tests {
     #[test]
     fn repo_manifest_is_valid() {
         let m = Manifest::parse(include_str!("../../../transforms/manifest.json")).unwrap();
-        for id in ["domain_to_dns", "domain_to_crtsh", "ip_to_rdap", "url_to_headers", "web_search", "fetch_page_text"] {
+        for id in
+            ["domain_to_dns", "domain_to_crtsh", "domain_to_commoncrawl", "ip_to_rdap", "url_to_headers", "web_search", "fetch_page_text"]
+        {
             assert!(m.get(id).is_some(), "{id} missing");
         }
     }
@@ -123,7 +121,8 @@ mod tests {
         let entry = r#"{"id":"x_y","name":"n","command":["true"],"input_types":["Domain"],"timeout_s":5}"#;
         let dup = format!(r#"{{"contract_version":1,"transforms":[{entry},{entry}]}}"#);
         assert!(Manifest::parse(&dup).is_err());
-        let bad = r#"{"contract_version":1,"transforms":[{"id":"Bad-Id","name":"n","command":["true"],"input_types":["Domain"],"timeout_s":5}]}"#;
+        let bad =
+            r#"{"contract_version":1,"transforms":[{"id":"Bad-Id","name":"n","command":["true"],"input_types":["Domain"],"timeout_s":5}]}"#;
         assert!(Manifest::parse(bad).is_err());
         let bad_key = r#"{"contract_version":1,"transforms":[{"id":"x","name":"n","command":["true"],"input_types":["Domain"],"timeout_s":5,"requires_keys":["lower"]}]}"#;
         assert!(Manifest::parse(bad_key).is_err());

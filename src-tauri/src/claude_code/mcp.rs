@@ -149,10 +149,8 @@ async fn read_request(sock: &mut TcpStream, buf: &mut Vec<u8>) -> Result<Option<
     let mut lines = head.split("\r\n");
     let mut first = lines.next().unwrap_or_default().split(' ');
     let (method, path) = (first.next().unwrap_or_default().to_owned(), first.next().unwrap_or_default().to_owned());
-    let headers: Vec<(String, String)> = lines
-        .filter_map(|l| l.split_once(':'))
-        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_owned()))
-        .collect();
+    let headers: Vec<(String, String)> =
+        lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_owned())).collect();
     if headers.iter().any(|(k, v)| k == "transfer-encoding" && !v.eq_ignore_ascii_case("identity")) {
         return Err((411, "Length Required"));
     }
@@ -220,7 +218,11 @@ async fn handle(req: &Request, shared: &Shared) -> Response {
                     out.push(r);
                 }
             }
-            if out.is_empty() { Response::empty(202, "Accepted") } else { Response::json(Value::Array(out)) }
+            if out.is_empty() {
+                Response::empty(202, "Accepted")
+            } else {
+                Response::json(Value::Array(out))
+            }
         }
         m => match dispatch(m, shared).await {
             Some(r) => Response::json(r),
@@ -302,7 +304,8 @@ mod tests {
         let server = start(tools, handler).await.unwrap();
         let tok = server.token.clone();
 
-        let init = post(&server, &tok, json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}})).await;
+        let init =
+            post(&server, &tok, json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}})).await;
         assert_eq!(init.status(), 200);
         let init: Value = init.json().await.unwrap();
         assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
@@ -315,15 +318,17 @@ mod tests {
         assert_eq!(list["result"]["tools"][0]["name"], "echo");
         assert!(list["result"]["tools"][0]["inputSchema"].is_object());
 
-        let call: Value = post(&server, &tok, json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"value":"hi"}}}))
-            .await
-            .json()
-            .await
-            .unwrap();
+        let call: Value =
+            post(&server, &tok, json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"value":"hi"}}}))
+                .await
+                .json()
+                .await
+                .unwrap();
         assert_eq!(call["result"]["content"][0]["text"], "echo:hi");
         assert_eq!(call["result"]["isError"], false);
 
-        let unknown: Value = post(&server, &tok, json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nope"}})).await.json().await.unwrap();
+        let unknown: Value =
+            post(&server, &tok, json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nope"}})).await.json().await.unwrap();
         assert_eq!(unknown["result"]["isError"], true);
 
         let missing: Value = post(&server, &tok, json!({"jsonrpc":"2.0","id":5,"method":"resources/list"})).await.json().await.unwrap();
@@ -338,7 +343,8 @@ mod tests {
         assert_eq!(post(&server, "wrong", body.clone()).await.status(), 401);
 
         let client = reqwest::Client::new();
-        let from_page = client.post(&server.url).bearer_auth(&server.token).header("Origin", "http://evil.test").json(&body).send().await.unwrap();
+        let from_page =
+            client.post(&server.url).bearer_auth(&server.token).header("Origin", "http://evil.test").json(&body).send().await.unwrap();
         assert_eq!(from_page.status(), 403);
 
         let get = client.get(&server.url).bearer_auth(&server.token).send().await.unwrap();

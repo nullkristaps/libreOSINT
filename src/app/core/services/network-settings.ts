@@ -12,6 +12,11 @@ const KEY = 'libre-osint.network';
 export class NetworkSettings {
   readonly mode = signal<NetworkMode>('direct');
   readonly customUrl = signal('');
+  /**
+   * Let lookups the user runs themself reach local and private addresses (localhost, 192.168.x.x, …).
+   * Off by default. Never applies to the AI investigator's lookups, so page text cannot steer it inside.
+   */
+  readonly allowPrivate = signal(false);
 
   /** The proxy URL lookups use, or null for a direct connection. */
   readonly proxy = computed<string | null>(() => (this.mode() === 'custom' ? this.customUrl().trim() || null : null));
@@ -30,14 +35,17 @@ export class NetworkSettings {
 
   constructor() {
     try {
-      const s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { mode?: string; customUrl?: string };
+      const s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { mode?: string; customUrl?: string; allowPrivate?: unknown };
       // Unknown or older modes fall back to direct.
       if (s.mode === 'custom') this.mode.set('custom');
       if (typeof s.customUrl === 'string') this.customUrl.set(s.customUrl);
+      this.allowPrivate.set(s.allowPrivate === true);
     } catch {
       /* keep defaults */
     }
-    effect(() => localStorage.setItem(KEY, JSON.stringify({ mode: this.mode(), customUrl: this.customUrl() })));
+    effect(() =>
+      localStorage.setItem(KEY, JSON.stringify({ mode: this.mode(), customUrl: this.customUrl(), allowPrivate: this.allowPrivate() })),
+    );
   }
 }
 

@@ -98,7 +98,14 @@ const isTemp = (el: cytoscape.SingularElementArgument) => EH_TEMP_CLASSES.some((
           }
         </select>
       </label>
-      <button type="button" title="Run the selected layout again" aria-label="Run the selected layout again" (click)="runLayout($any(layoutSelect.value))">↻</button>
+      <button
+        type="button"
+        title="Run the selected layout again"
+        aria-label="Run the selected layout again"
+        (click)="runLayout($any(layoutSelect.value))"
+      >
+        ↻
+      </button>
       <button type="button" (click)="fit()">Fit</button>
       <button
         type="button"
@@ -129,7 +136,12 @@ const isTemp = (el: cytoscape.SingularElementArgument) => EH_TEMP_CLASSES.some((
       (contextmenu)="$event.preventDefault()"
     ></div>
     @if (pendingLink(); as l) {
-      <form class="value-prompt link-prompt" [style.left.px]="l.screen.x" [style.top.px]="l.screen.y" (submit)="confirmLink($event, labelInput.value)">
+      <form
+        class="value-prompt link-prompt"
+        [style.left.px]="l.screen.x"
+        [style.top.px]="l.screen.y"
+        (submit)="confirmLink($event, labelInput.value)"
+      >
         <div class="link-ends">
           <span class="link-end" [style.color]="colorOf(l.sourceId)">{{ valueOf(l.sourceId) }}</span>
           <span class="muted">→</span>
@@ -238,7 +250,10 @@ export class Canvas implements AfterViewInit, OnDestroy {
         // Already selected in Cytoscape (e.g. part of a multi-selection made there): keep the rest selected.
         if (el?.nonempty() && el.selected()) return;
         el?.select();
-        this.cy.$(':selected').filter((x) => x.id() !== selected).unselect();
+        this.cy
+          .$(':selected')
+          .filter((x) => x.id() !== selected)
+          .unselect();
       });
     });
 
@@ -368,7 +383,9 @@ export class Canvas implements AfterViewInit, OnDestroy {
       if (isTemp(e.target)) return;
       if (!moved.size) {
         queueMicrotask(() => {
-          this.store.group(moved.size > 1 ? `Move ${moved.size} entities` : 'Move', () => moved.forEach((p, id) => this.store.setPosition(id, p)));
+          this.store.group(moved.size > 1 ? `Move ${moved.size} entities` : 'Move', () =>
+            moved.forEach((p, id) => this.store.setPosition(id, p)),
+          );
           moved.clear();
         });
       }
@@ -560,7 +577,11 @@ export class Canvas implements AfterViewInit, OnDestroy {
     if (!p) return;
     try {
       const { entity, created } = this.store.upsertEntity({ type: p.type, value }, p.model);
-      this.log.log('info', 'canvas', created ? `Added ${entity.type} ${entity.value}` : `${entity.type} ${entity.value} already exists — selected it`);
+      this.log.log(
+        'info',
+        'canvas',
+        created ? `Added ${entity.type} ${entity.value}` : `${entity.type} ${entity.value} already exists — selected it`,
+      );
       this.pending.set(null);
       this.store.select(entity.id);
     } catch (err) {
@@ -766,7 +787,10 @@ export class Canvas implements AfterViewInit, OnDestroy {
     positions: ReadonlyMap<string, { x: number; y: number }>,
     placed: Map<string, { x: number; y: number }>,
   ): { x: number; y: number } {
-    const known = (nid: string) => positions.get(nid) ?? placed.get(nid) ?? (this.cy!.getElementById(nid).nonempty() ? this.cy!.getElementById(nid).position() : undefined);
+    const known = (nid: string) =>
+      positions.get(nid) ??
+      placed.get(nid) ??
+      (this.cy!.getElementById(nid).nonempty() ? this.cy!.getElementById(nid).position() : undefined);
     let anchor: { x: number; y: number } | undefined;
     let siblings = 0;
     for (const e of edges.values()) {

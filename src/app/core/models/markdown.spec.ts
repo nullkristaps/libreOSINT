@@ -9,7 +9,9 @@ describe('renderMarkdown', () => {
   });
 
   it('renders code, lists, headings and links', () => {
-    const html = renderMarkdown('# Title\n- one `a<b`\n- two\n\nSee [crt.sh](https://crt.sh/?q=x) or https://example.com/path.\n```\nraw *x*\n```');
+    const html = renderMarkdown(
+      '# Title\n- one `a<b`\n- two\n\nSee [crt.sh](https://crt.sh/?q=x) or https://example.com/path.\n```\nraw *x*\n```',
+    );
     expect(html).toContain('<p class="md-h">Title</p>');
     expect(html).toContain('<ul><li>one <code>a&lt;b</code></li><li>two</li></ul>');
     expect(html).toContain('<a href="https://crt.sh/?q=x" data-external="1"');

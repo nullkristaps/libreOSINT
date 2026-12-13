@@ -57,7 +57,7 @@ export class TransformService {
   async run(
     transformId: string,
     input: { id?: string; type: EntityType; value: string; properties?: Record<string, JsonValue> },
-    opts: { jobId?: string; params?: Record<string, JsonValue> } = {},
+    opts: { jobId?: string; params?: Record<string, JsonValue>; byAi?: boolean } = {},
   ): Promise<TransformResponse> {
     const jobId = opts.jobId ?? newJobId('t');
     if (this.network.missingUrl()) {
@@ -77,6 +77,8 @@ export class TransformService {
         { id: input.id ?? '', type: input.type, value: input.value, properties: input.properties ?? {} },
         opts.params,
         proxy,
+        // Lookups the AI starts never reach private addresses, whatever the setting says.
+        this.network.allowPrivate() && !opts.byAi,
       );
       const secs = ((performance.now() - started) / 1000).toFixed(1);
       // Warnings a transform only put in its JSON `messages` (not on stderr) would otherwise go unseen.

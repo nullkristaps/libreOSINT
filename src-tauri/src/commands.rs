@@ -22,11 +22,7 @@ pub struct AppInfo {
 
 #[tauri::command]
 pub fn app_info() -> AppResult<AppInfo> {
-    Ok(AppInfo {
-        name: "libreOSINT",
-        version: env!("CARGO_PKG_VERSION"),
-        contract_version: crate::TRANSFORM_CONTRACT_VERSION,
-    })
+    Ok(AppInfo { name: "libreOSINT", version: env!("CARGO_PKG_VERSION"), contract_version: crate::TRANSFORM_CONTRACT_VERSION })
 }
 
 /// Load a `.case` file. Runs on a blocking thread so SQLite I/O never stalls the UI.
@@ -76,9 +72,7 @@ pub fn transform_open_folder(app: tauri::AppHandle, engine: State<'_, std::sync:
 // --- API key vault (values go in, never come back out) ---------------------------------
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
-    tauri::async_runtime::spawn_blocking(f)
-        .await
-        .map_err(|e| AppError::Storage(format!("background task failed: {e}")))?
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| AppError::Storage(format!("background task failed: {e}")))?
 }
 
 /// The API keys registered transforms need, and which are stored.
@@ -139,6 +133,7 @@ pub async fn transform_run(
     entity: InputEntity,
     params: Option<Map<String, Value>>,
     proxy: Option<String>,
+    allow_private: Option<bool>,
 ) -> AppResult<TransformResponse> {
     let engine = engine.inner().clone();
     let (jid, tid) = (job_id.clone(), transform_id.clone());
@@ -146,7 +141,8 @@ pub async fn transform_run(
         let on_log = move |line: &str| {
             let _ = app.emit("transform://log", TransformLog { job_id: jid.clone(), transform_id: tid.clone(), line: line.to_owned() });
         };
-        engine.run(&transform_id, entity, params.unwrap_or_default(), proxy, on_log).await
+        let net = crate::transforms::Network { proxy, allow_private: allow_private.unwrap_or(false) };
+        engine.run(&transform_id, entity, params.unwrap_or_default(), net, on_log).await
     })
     .await
 }
@@ -192,11 +188,7 @@ pub async fn claude_code_run(
     request: crate::claude_code::RunRequest,
 ) -> AppResult<crate::claude_code::RunEnd> {
     use tauri::Manager;
-    let work_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| AppError::Storage(format!("no app data directory: {e}")))?
-        .join("claude-code");
+    let work_dir = app.path().app_data_dir().map_err(|e| AppError::Storage(format!("no app data directory: {e}")))?.join("claude-code");
     let runs = runs.inner().clone();
     let jid = job_id.clone();
     jobs.run(&job_id, async move { crate::claude_code::run(app, runs, work_dir, jid, path, request).await }).await

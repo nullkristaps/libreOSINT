@@ -222,7 +222,18 @@ pub fn to_csv(snap: &CaseSnapshot) -> (String, String) {
     }
     let by_id: HashMap<Uuid, &Entity> = snap.entities.iter().map(|e| (e.id, e)).collect();
     let end = |id: &Uuid| by_id.get(id).map_or(("", ""), |e| (e.entity_type.as_str(), e.value.as_str()));
-    let mut links = csv_row(&["id", "source_type", "source_value", "label", "target_type", "target_value", "transform_source", "timestamp", "source_id", "target_id"]);
+    let mut links = csv_row(&[
+        "id",
+        "source_type",
+        "source_value",
+        "label",
+        "target_type",
+        "target_value",
+        "transform_source",
+        "timestamp",
+        "source_id",
+        "target_id",
+    ]);
     for e in &snap.edges {
         let (st, sv) = end(&e.source_id);
         let (tt, tv) = end(&e.target_id);
@@ -318,7 +329,9 @@ pub fn to_markdown(snap: &CaseSnapshot, generated: chrono::DateTime<chrono::Utc>
         incoming.entry(e.target_id).or_default().push(e);
     }
     let describe = |id: &Uuid| {
-        by_id.get(id).map_or_else(|| "(missing)".to_string(), |e| format!("{} ({})", code(&e.value), e.entity_type.as_str().replace('_', " ")))
+        by_id
+            .get(id)
+            .map_or_else(|| "(missing)".to_string(), |e| format!("{} ({})", code(&e.value), e.entity_type.as_str().replace('_', " ")))
     };
     let via = |e: &Edge| {
         let src = if e.transform_source == "manual" { "added by hand".to_string() } else { format!("via {}", code(&e.transform_source)) };

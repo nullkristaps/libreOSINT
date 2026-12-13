@@ -28,10 +28,23 @@ const MANIFEST_FILE: &str = "manifest.json";
 /// Starter manifest written when the user opens their (still empty) transforms folder.
 pub const USER_MANIFEST_TEMPLATE: &str = "{\n  \"contract_version\": 1,\n  \"transforms\": []\n}\n";
 
-fn run_options(proxy: Option<String>) -> AppResult<runner::RunOptions> {
+/// How a lookup may use the network.
+#[derive(Debug, Clone, Default)]
+pub struct Network {
+    /// Route through this proxy (`OSINT_PROXY`); never falls back to a direct connection.
+    pub proxy: Option<String>,
+    /// Let the lookup reach local and private addresses (localhost, 192.168.x.x, …). Off by default;
+    /// the UI only sets it for lookups the user runs themself, never for the AI investigator's.
+    pub allow_private: bool,
+}
+
+fn run_options(net: Network) -> AppResult<runner::RunOptions> {
     let mut opts = runner::RunOptions::default();
-    if let Some(p) = proxy.filter(|p| !p.trim().is_empty()) {
+    if let Some(p) = net.proxy.filter(|p| !p.trim().is_empty()) {
         opts.env.push(("OSINT_PROXY".into(), runner::validate_proxy(&p)?));
+    }
+    if net.allow_private {
+        opts.env.push(("OSINT_ALLOW_PRIVATE_NETWORK".into(), "1".into()));
     }
     Ok(opts)
 }
@@ -125,10 +138,7 @@ impl TransformEngine {
     }
 
     pub fn get(&self, transform_id: &str) -> AppResult<ManifestEntry> {
-        self.transforms()?
-            .into_iter()
-            .find(|t| t.id == transform_id)
-            .ok_or_else(|| AppError::NotFound(format!("transform {transform_id}")))
+        self.transforms()?.into_iter().find(|t| t.id == transform_id).ok_or_else(|| AppError::NotFound(format!("transform {transform_id}")))
     }
 
     pub fn folder_info(&self) -> FolderInfo {
@@ -193,17 +203,13 @@ impl TransformEngine {
         transform_id: &str,
         entity: InputEntity,
         params: serde_json::Map<String, serde_json::Value>,
-        proxy: Option<String>,
+        net: Network,
         on_log: impl Fn(&str) + Send + Sync + 'static,
     ) -> AppResult<TransformResponse> {
-        let mut opts = run_options(proxy)?;
+        let mut opts = run_options(net)?;
         let entry = self.get(transform_id)?;
         if !entry.input_types.contains(&entity.entity_type) {
-            return Err(AppError::InvalidInput(format!(
-                "{} does not accept {} input",
-                entry.id,
-                entity.entity_type.as_str()
-            )));
+            return Err(AppError::InvalidInput(format!("{} does not accept {} input", entry.id, entity.entity_type.as_str())));
         }
         if !entry.requires_keys.is_empty() || !entry.optional_keys.is_empty() {
             // The keychain can block (or ask the user for access), so keep it off the async workers.
@@ -226,11 +232,7 @@ impl TransformEngine {
         }
 
         let limiter = self.limiter(&entry).await;
-        let _slot = limiter
-            .slots
-            .acquire()
-            .await
-            .map_err(|_| AppError::Storage("rate limiter closed".into()))?;
+        let _slot = limiter.slots.acquire().await.map_err(|_| AppError::Storage("rate limiter closed".into()))?;
         {
             let mut last = limiter.last_start.lock().await;
             if let Some(prev) = *last {
@@ -248,7 +250,7 @@ impl TransformEngine {
 
     /// Settings ▸ Test connection: run `net_check.py` (not a registered lookup) with the given proxy.
     pub async fn network_check(&self, proxy: Option<String>) -> AppResult<TransformResponse> {
-        let opts = run_options(proxy)?;
+        let opts = run_options(Network { proxy, allow_private: false })?;
         let entry = ManifestEntry {
             id: "net_check".into(),
             name: "Network check".into(),
@@ -303,6 +305,7 @@ print(json.dumps({"contract_version": 1, "entities": [], "data": {
     "key": os.environ.get("OSINT_KEY_DEMO_KEY"),
     "other": os.environ.get("OSINT_KEY_OTHER"),
     "extra": os.environ.get("OSINT_KEY_EXTRA_KEY"),
+    "private": os.environ.get("OSINT_ALLOW_PRIVATE_NETWORK"),
     "pythonpath": os.environ.get("PYTHONPATH"),
     "cwd": os.getcwd()}}))
 "#;
@@ -339,7 +342,7 @@ print(json.dumps({"contract_version": 1, "entities": [], "data": {
     #[tokio::test]
     async fn keys_are_required_and_injected() {
         let f = fixture(None);
-        let err = f.engine.run("echo_env", domain(), Default::default(), None, |_| {}).await.unwrap_err();
+        let err = f.engine.run("echo_env", domain(), Default::default(), Network::default(), |_| {}).await.unwrap_err();
         assert!(err.to_string().contains("DEMO_KEY"), "{err}");
         let status = f.engine.key_status().unwrap();
         assert_eq!(status.len(), 2);
@@ -348,17 +351,21 @@ print(json.dumps({"contract_version": 1, "entities": [], "data": {
 
         f.keys.set("DEMO_KEY", "s3cret").unwrap();
         f.keys.set("OTHER", "not for this transform").unwrap();
-        let data = f.engine.run("echo_env", domain(), Default::default(), None, |_| {}).await.unwrap().data.unwrap();
+        let data = f.engine.run("echo_env", domain(), Default::default(), Network::default(), |_| {}).await.unwrap().data.unwrap();
         assert_eq!(data["key"], "s3cret");
         assert!(data["other"].is_null(), "only declared keys are passed");
         assert!(data["extra"].is_null(), "a missing optional key is fine");
+        assert!(data["private"].is_null(), "private addresses are blocked unless allowed");
         assert!(data["pythonpath"].is_null(), "built-in transforms get no PYTHONPATH");
         let status = f.engine.key_status().unwrap();
         assert_eq!((status[0].name.as_str(), status[0].set, status[0].required), ("DEMO_KEY", true, true));
         assert_eq!(status[0].used_by, vec!["Echo env"]);
         f.keys.set("EXTRA_KEY", "optional").unwrap();
-        let data = f.engine.run("echo_env", domain(), Default::default(), None, |_| {}).await.unwrap().data.unwrap();
+        let data = f.engine.run("echo_env", domain(), Default::default(), Network::default(), |_| {}).await.unwrap().data.unwrap();
         assert_eq!(data["extra"], "optional");
+        let net = Network { proxy: None, allow_private: true };
+        let data = f.engine.run("echo_env", domain(), Default::default(), net, |_| {}).await.unwrap().data.unwrap();
+        assert_eq!(data["private"], "1");
     }
 
     #[tokio::test]
@@ -373,7 +380,7 @@ print(json.dumps({"contract_version": 1, "entities": [], "data": {
         assert!(info.warnings[0].contains("Clash"), "{:?}", info.warnings);
         assert_eq!(f.engine.get("echo_env").unwrap().source, TransformSource::Builtin);
 
-        let data = f.engine.run("mine", domain(), Default::default(), None, |_| {}).await.unwrap().data.unwrap();
+        let data = f.engine.run("mine", domain(), Default::default(), Network::default(), |_| {}).await.unwrap().data.unwrap();
         assert_eq!(data["pythonpath"], f.builtin.to_string_lossy().as_ref());
         let cwd = std::fs::canonicalize(data["cwd"].as_str().unwrap()).unwrap();
         assert_eq!(cwd, std::fs::canonicalize(&f.user).unwrap());

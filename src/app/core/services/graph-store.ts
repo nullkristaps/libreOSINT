@@ -87,7 +87,9 @@ export class GraphStore {
   upsertEntity(input: EntityInput, position?: Position): UpsertResult {
     const key = entityKey(input.type, input.value);
     const existingId = this.byKey().get(key);
-    return this.group(`${existingId ? 'Update' : 'Add'} ${input.type} ${input.value.trim()}`, () => this.upsertEntityInner(input, existingId, position));
+    return this.group(`${existingId ? 'Update' : 'Add'} ${input.type} ${input.value.trim()}`, () =>
+      this.upsertEntityInner(input, existingId, position),
+    );
   }
 
   private upsertEntityInner(input: EntityInput, existingId: string | undefined, position?: Position): UpsertResult {
@@ -121,9 +123,7 @@ export class GraphStore {
     const ents = this.entities();
     if (!ents.has(sourceId) || !ents.has(targetId)) throw new Error('Edge endpoints must exist');
     if (sourceId === targetId) throw new Error('An entity cannot link to itself');
-    const existing = [...this.edges().values()].find(
-      (e) => e.source_id === sourceId && e.target_id === targetId && e.label === label,
-    );
+    const existing = [...this.edges().values()].find((e) => e.source_id === sourceId && e.target_id === targetId && e.label === label);
     this.record(`Link ${ents.get(sourceId)!.value} —${label}→ ${ents.get(targetId)!.value}`);
     const edge: Edge = {
       id: existing?.id ?? crypto.randomUUID(),
@@ -163,9 +163,7 @@ export class GraphStore {
     this.record(one ? `Delete ${one.value}` : `Delete ${drop.size} entities`);
     this.entities.update((m) => new Map([...m].filter(([id]) => !drop.has(id))));
     this.positions.update((m) => new Map([...m].filter(([id]) => !drop.has(id))));
-    this.edges.update(
-      (m) => new Map([...m].filter(([, e]) => !drop.has(e.source_id) && !drop.has(e.target_id))),
-    );
+    this.edges.update((m) => new Map([...m].filter(([, e]) => !drop.has(e.source_id) && !drop.has(e.target_id))));
     if (drop.has(this.selectedId() ?? '')) this.selectedId.set(null);
     this.selectedIds.update((ids) => ids.filter((id) => !drop.has(id)));
     if (!this.edges().has(this.selectedEdgeId() ?? '')) this.selectedEdgeId.set(null);

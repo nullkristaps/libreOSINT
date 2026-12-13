@@ -421,7 +421,14 @@ fn mcp_config(server: &mcp::McpServer) -> String {
 
 /// Run Claude Code for one AI turn. Resolves when Claude Code exits (after `close`), or is aborted
 /// by cancelling the job, which kills the process and stops the MCP server.
-pub async fn run(app: AppHandle, runs: Arc<ClaudeRuns>, work_dir: PathBuf, job_id: String, configured: String, req: RunRequest) -> AppResult<RunEnd> {
+pub async fn run(
+    app: AppHandle,
+    runs: Arc<ClaudeRuns>,
+    work_dir: PathBuf,
+    job_id: String,
+    configured: String,
+    req: RunRequest,
+) -> AppResult<RunEnd> {
     let safe_id = safe_job_id(&job_id)?.to_owned();
     let model = req.model.as_deref().map(str::trim).filter(|m| !m.is_empty());
     if let Some(m) = model {
@@ -524,7 +531,10 @@ pub async fn run(app: AppHandle, runs: Arc<ClaudeRuns>, work_dir: PathBuf, job_i
     };
     if results == 0 {
         let detail = if stderr_tail.is_empty() { String::new() } else { format!(": {stderr_tail}") };
-        return Err(AppError::Unavailable(format!("Claude Code stopped before answering (exit {}){detail}", exit.code().map_or("signal".into(), |c| c.to_string()))));
+        return Err(AppError::Unavailable(format!(
+            "Claude Code stopped before answering (exit {}){detail}",
+            exit.code().map_or("signal".into(), |c| c.to_string())
+        )));
     }
     Ok(RunEnd { exit_code: exit.code(), results })
 }
@@ -608,7 +618,8 @@ mod tests {
     async fn claude_code_connects_to_our_mcp_server() {
         let bin = std::env::var("CLAUDE_BIN").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("claude"));
         let dir = tempfile::tempdir().unwrap();
-        let tools = vec![ToolDef { name: "echo".into(), description: "Echo".into(), input_schema: json!({"type":"object","properties":{}}) }];
+        let tools =
+            vec![ToolDef { name: "echo".into(), description: "Echo".into(), input_schema: json!({"type":"object","properties":{}}) }];
         let handler: CallHandler = Arc::new(|_, _| Box::pin(async { ToolOutcome { text: "ok".into(), is_error: false } }));
         let server = mcp::start(tools, handler).await.unwrap();
         let (sys, cfg) = (dir.path().join("s.md"), dir.path().join("m.json"));
