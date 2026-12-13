@@ -384,6 +384,22 @@ export class Canvas implements AfterViewInit, OnDestroy {
     this.sync(this.store.entities(), this.store.edges(), this.store.positions());
     this.applyThemeColors(this.theme.theme() === 'dark');
     void this.transforms.ensureLoaded();
+    if (!headless) this.control.pngProvider = () => this.png();
+  }
+
+  /** The whole graph (not just the visible part) at 2× as base64, on the canvas background colour. */
+  private png(): string | null {
+    if (!this.cy || this.cy.elements().empty()) return null;
+    const bg = getComputedStyle(this.host().nativeElement).backgroundColor;
+    const transparent = !bg || bg === 'transparent' || /rgba\(.*,\s*0\)$/.test(bg);
+    return this.cy.png({
+      output: 'base64',
+      full: true,
+      scale: 2,
+      maxWidth: 8000,
+      maxHeight: 8000,
+      bg: transparent ? getComputedStyle(document.body).backgroundColor || '#ffffff' : bg,
+    });
   }
 
   private syncSelectedIds(): void {
@@ -682,6 +698,7 @@ export class Canvas implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.control.pngProvider = null;
     this.eh?.destroy();
     this.cy?.destroy();
   }

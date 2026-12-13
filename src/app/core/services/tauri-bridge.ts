@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { TransformManifestEntry, TransformResponse } from '../models/transform';
 import { EntityType, JsonValue } from '../models/entity';
+import { CaseSnapshot } from '../models/case';
 
 export interface AppInfo {
   name: string;
@@ -56,6 +57,26 @@ export interface ClaudeCodeToolCall {
   arguments: Record<string, unknown>;
 }
 
+/** Where transforms are loaded from (Settings ▸ Your transforms). */
+export interface TransformFolders {
+  builtin_dir: string;
+  user_dir: string | null;
+  builtin_count: number;
+  user_count: number;
+  /** Problems with the user's manifest; their transforms are skipped, built-in ones still load. */
+  warnings: string[];
+  error: string | null;
+}
+
+/** An API key some transform needs. The key itself never leaves the Rust side. */
+export interface KeyStatus {
+  name: string;
+  set: boolean;
+  used_by: string[];
+}
+
+export type ExportFormat = 'json' | 'graphml' | 'csv' | 'markdown';
+
 /** Error carrying the Rust `AppError.kind` (e.g. `cancelled`, `unavailable`, `timeout`). */
 export class BridgeError extends Error {
   constructor(
@@ -95,7 +116,7 @@ export class TauriBridge {
 
   async appInfo(): Promise<AppInfo> {
     if (!this.isTauri) {
-      return { name: 'libreOSINT (browser preview)', version: '0.1.0', contract_version: 1 };
+      return { name: 'libreOSINT (browser preview)', version: '0.2.0', contract_version: 1 };
     }
     return this.invoke<AppInfo>('app_info');
   }
@@ -114,6 +135,24 @@ export class TauriBridge {
     const res = await save({ defaultPath: `${defaultName}.case`, filters: [CASE_FILTER] });
     if (!res) return null;
     return /\.case$/i.test(res) ? res : `${res}.case`;
+  }
+
+  /** Native save dialog for an export. Returns null when cancelled; always ends in `.<extension>`. */
+  async pickExportPath(defaultName: string, filterName: string, extension: string): Promise<string | null> {
+    const { save } = await import('@tauri-apps/plugin-dialog');
+    const res = await save({ defaultPath: `${defaultName}.${extension}`, filters: [{ name: filterName, extensions: [extension] }] });
+    if (!res) return null;
+    return res.toLowerCase().endsWith(`.${extension}`) ? res : `${res}.${extension}`;
+  }
+
+  /** Write an export (no AI chat). Returns the files written (CSV writes entities and links). */
+  exportCase(path: string, format: ExportFormat, snapshot: CaseSnapshot): Promise<string[]> {
+    return this.invoke<string[]>('export_case', { path, format, snapshot });
+  }
+
+  /** Write a base64 PNG (or data: URL) to `path`. */
+  exportPng(path: string, data: string): Promise<void> {
+    return this.invoke<void>('export_png', { path, data });
   }
 
   async confirm(message: string, title = 'libreOSINT'): Promise<boolean> {
@@ -164,6 +203,34 @@ export class TauriBridge {
     proxy: string | null = null,
   ): Promise<TransformResponse> {
     return this.invoke<TransformResponse>('transform_run', { jobId, transformId, entity, params, proxy });
+  }
+
+  async transformFolders(): Promise<TransformFolders | null> {
+    if (!this.isTauri) return null;
+    return this.invoke<TransformFolders>('transform_folders');
+  }
+
+  transformReload(): Promise<TransformFolders> {
+    return this.invoke<TransformFolders>('transform_reload');
+  }
+
+  /** Open the user's transforms folder (created with an empty manifest if needed). */
+  transformOpenFolder(): Promise<void> {
+    return this.invoke<void>('transform_open_folder');
+  }
+
+  // --- API keys (OS keychain) ------------------------------------------------------
+  async vaultStatus(): Promise<KeyStatus[]> {
+    if (!this.isTauri) return [];
+    return this.invoke<KeyStatus[]>('vault_status');
+  }
+
+  vaultSet(name: string, value: string): Promise<void> {
+    return this.invoke<void>('vault_set', { name, value });
+  }
+
+  vaultDelete(name: string): Promise<void> {
+    return this.invoke<void>('vault_delete', { name });
   }
 
   /** Public IP that lookups would come from with this proxy. */

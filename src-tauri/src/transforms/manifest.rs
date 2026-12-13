@@ -1,7 +1,7 @@
 //! `transforms/manifest.json` registry (see `schema/manifest.schema.json`).
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +41,20 @@ pub struct ManifestEntry {
     pub rate_limit: RateLimit,
     #[serde(default)]
     pub requires_keys: Vec<String>,
+    /// Built in, or from the user's transforms folder. Set by the engine, never read from a manifest.
+    #[serde(default, skip_deserializing)]
+    pub source: TransformSource,
+    /// Folder the command runs in (the manifest's folder). Set by the engine.
+    #[serde(skip)]
+    pub dir: PathBuf,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TransformSource {
+    #[default]
+    Builtin,
+    User,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,6 +91,9 @@ impl Manifest {
             if t.command.is_empty() || t.input_types.is_empty() || t.timeout_s == 0 || t.timeout_s > 3600 {
                 return Err(AppError::InvalidInput(format!("transform {} has an invalid command, input_types or timeout", t.id)));
             }
+            for key in &t.requires_keys {
+                crate::vault::validate_key_name(key).map_err(|e| AppError::InvalidInput(format!("transform {}: {e}", t.id)))?;
+            }
         }
         Ok(m)
     }
@@ -105,5 +122,7 @@ mod tests {
         assert!(Manifest::parse(&dup).is_err());
         let bad = r#"{"contract_version":1,"transforms":[{"id":"Bad-Id","name":"n","command":["true"],"input_types":["Domain"],"timeout_s":5}]}"#;
         assert!(Manifest::parse(bad).is_err());
+        let bad_key = r#"{"contract_version":1,"transforms":[{"id":"x","name":"n","command":["true"],"input_types":["Domain"],"timeout_s":5,"requires_keys":["lower"]}]}"#;
+        assert!(Manifest::parse(bad_key).is_err());
     }
 }

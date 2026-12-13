@@ -742,7 +742,53 @@ kbd {
 /* Settings dialog + network badge */
 .modal.settings {
   width: 480px;
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
   text-align: left;
+}
+.modal.settings .ok {
+  color: #16a34a;
+}
+.modal.settings .bad {
+  color: #dc2626;
+}
+.key-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.key-row {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  display: grid;
+  gap: 4px;
+}
+.key-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.key-edit {
+  display: flex;
+  gap: 6px;
+}
+.key-edit input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-family: var(--mono);
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.folder-path {
+  word-break: break-all;
+  margin: 4px 0;
 }
 .modal.settings h2 {
   margin-top: 0;

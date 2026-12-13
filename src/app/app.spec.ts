@@ -36,7 +36,18 @@ describe('App', () => {
     triggers[0].click();
     fixture.detectChanges();
     const items = [...el.querySelectorAll('.menu-dropdown button span:first-child')].map((s) => s.textContent?.trim());
-    expect(items).toEqual(['New investigation', 'Open…', 'Save', 'Save As…', 'Settings…']);
+    expect(items).toEqual([
+      'New investigation',
+      'Open…',
+      'Save',
+      'Save As…',
+      'Export report (Markdown)…',
+      'Export image (PNG)…',
+      'Export GraphML…',
+      'Export CSV…',
+      'Export JSON…',
+      'Settings…',
+    ]);
   });
 
   it('switches the right panel between Inspector and AI Chat', async () => {

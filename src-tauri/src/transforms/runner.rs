@@ -270,6 +270,8 @@ mod tests {
             timeout_s,
             rate_limit: RateLimit::default(),
             requires_keys: vec![],
+            source: Default::default(),
+            dir: Default::default(),
         }
     }
 

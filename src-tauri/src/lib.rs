@@ -39,7 +39,9 @@ pub fn run() {
         .manage(jobs::Jobs::default())
         .manage(std::sync::Arc::new(claude_code::ClaudeRuns::default()))
         .setup(|app| {
-            let engine = transforms::TransformEngine::load(transforms_dir(app));
+            // The user's own transforms: <app data>/transforms/manifest.json (Settings ▸ Your transforms).
+            let user_dir = app.path().app_data_dir().ok().map(|d| d.join("transforms"));
+            let engine = transforms::TransformEngine::load(transforms_dir(app), user_dir, std::sync::Arc::new(vault::Keychain));
             app.manage(std::sync::Arc::new(engine));
             Ok(())
         })
@@ -49,6 +51,14 @@ pub fn run() {
             commands::case_save,
             commands::transform_list,
             commands::transform_run,
+            commands::transform_folders,
+            commands::transform_reload,
+            commands::transform_open_folder,
+            commands::vault_status,
+            commands::vault_set,
+            commands::vault_delete,
+            commands::export_case,
+            commands::export_png,
             commands::network_check,
             commands::job_cancel,
             commands::ollama_models,
@@ -61,4 +71,18 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running libreOSINT");
+}
+
+#[cfg(test)]
+mod tests {
+    /// The About dialog shows the crate version; keep every place that states the version in step.
+    #[test]
+    fn versions_match() {
+        let v = env!("CARGO_PKG_VERSION");
+        let json = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap()["version"].as_str().unwrap().to_owned();
+        assert_eq!(json(include_str!("../../package.json")), v, "package.json");
+        assert_eq!(json(include_str!("../tauri.conf.json")), v, "tauri.conf.json");
+        let bridge = include_str!("../../src/app/core/services/tauri-bridge.ts");
+        assert!(bridge.contains(&format!("version: '{v}'")), "browser-preview version in tauri-bridge.ts");
+    }
 }

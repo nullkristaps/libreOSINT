@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { CaseFile } from '../../core/services/case-file';
 import { CanvasControl, LAYOUTS } from '../../core/services/canvas-control';
 import { ConsoleLog } from '../../core/services/console-log';
+import { ExportService } from '../../core/services/export';
 import { GraphStore } from '../../core/services/graph-store';
 import { ThemeService } from '../../core/services/theme';
 import { UiState } from '../../core/services/ui-state';
@@ -84,6 +85,8 @@ export class Menubar {
   private readonly theme = inject(ThemeService);
   private readonly log = inject(ConsoleLog);
   private readonly ui = inject(UiState);
+  private readonly exporter = inject(ExportService);
+  private readonly cannotExport = () => !this.exporter.canExport();
 
   protected readonly open = signal<number | null>(null);
   private readonly hasSelection = computed(() => this.store.selectedId() !== null || this.store.selectedEdgeId() !== null);
@@ -97,6 +100,12 @@ export class Menubar {
         'separator',
         { label: 'Save', shortcut: 'mod+s', action: () => this.caseFile.save() },
         { label: 'Save As…', shortcut: 'mod+shift+s', action: () => this.caseFile.saveAs() },
+        'separator',
+        { label: 'Export report (Markdown)…', shortcut: 'mod+shift+e', action: () => this.exporter.export('markdown'), disabled: this.cannotExport },
+        { label: 'Export image (PNG)…', action: () => this.exporter.export('png'), disabled: this.cannotExport },
+        { label: 'Export GraphML…', action: () => this.exporter.export('graphml'), disabled: this.cannotExport },
+        { label: 'Export CSV…', action: () => this.exporter.export('csv'), disabled: this.cannotExport },
+        { label: 'Export JSON…', action: () => this.exporter.export('json'), disabled: this.cannotExport },
         'separator',
         { label: 'Settings…', shortcut: 'mod+,', action: () => this.ui.settingsOpen.set(true) },
       ],

@@ -8,9 +8,10 @@ use serde_json::{Map, Value};
 use tauri::{Emitter, State};
 
 use crate::error::{AppError, AppResult};
+use crate::export::ExportFormat;
 use crate::jobs::Jobs;
 use crate::storage::{self, CaseSnapshot};
-use crate::transforms::{InputEntity, ManifestEntry, TransformEngine, TransformResponse};
+use crate::transforms::{FolderInfo, InputEntity, KeyStatus, ManifestEntry, TransformEngine, TransformResponse};
 
 #[derive(Debug, Serialize)]
 pub struct AppInfo {
@@ -44,10 +45,78 @@ pub async fn case_save(path: PathBuf, snapshot: CaseSnapshot) -> AppResult<()> {
         .map_err(|e| AppError::Storage(format!("save task failed: {e}")))?
 }
 
-/// Registered transforms (from `transforms/manifest.json`).
+/// Registered transforms: the built-in `transforms/manifest.json`, then the user's own folder.
 #[tauri::command]
 pub fn transform_list(engine: State<'_, std::sync::Arc<TransformEngine>>) -> AppResult<Vec<ManifestEntry>> {
-    Ok(engine.manifest()?.transforms.clone())
+    engine.transforms()
+}
+
+/// Where transforms are loaded from, how many, and problems with the user's manifest.
+#[tauri::command]
+pub fn transform_folders(engine: State<'_, std::sync::Arc<TransformEngine>>) -> FolderInfo {
+    engine.folder_info()
+}
+
+/// Re-read the manifests after the user changed their transforms.
+#[tauri::command]
+pub async fn transform_reload(engine: State<'_, std::sync::Arc<TransformEngine>>) -> AppResult<FolderInfo> {
+    Ok(engine.reload().await)
+}
+
+/// Open the user's transforms folder in the file manager, creating it (with an empty manifest) first.
+#[tauri::command]
+pub fn transform_open_folder(app: tauri::AppHandle, engine: State<'_, std::sync::Arc<TransformEngine>>) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = engine.ensure_user_dir()?;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|e| AppError::Unavailable(format!("could not open {}: {e}", dir.display())))
+}
+
+// --- API key vault (values go in, never come back out) ---------------------------------
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| AppError::Storage(format!("background task failed: {e}")))?
+}
+
+/// The API keys registered transforms need, and which are stored.
+#[tauri::command]
+pub async fn vault_status(engine: State<'_, std::sync::Arc<TransformEngine>>) -> AppResult<Vec<KeyStatus>> {
+    let engine = engine.inner().clone();
+    blocking(move || engine.key_status()).await
+}
+
+/// Store an API key in the OS keychain.
+#[tauri::command]
+pub async fn vault_set(engine: State<'_, std::sync::Arc<TransformEngine>>, name: String, value: String) -> AppResult<()> {
+    crate::vault::validate_key_name(&name)?;
+    let value = crate::vault::clean_value(&value)?;
+    let engine = engine.inner().clone();
+    blocking(move || engine.keys().set(&name, &value)).await
+}
+
+/// Remove an API key from the OS keychain.
+#[tauri::command]
+pub async fn vault_delete(engine: State<'_, std::sync::Arc<TransformEngine>>, name: String) -> AppResult<()> {
+    crate::vault::validate_key_name(&name)?;
+    let engine = engine.inner().clone();
+    blocking(move || engine.keys().delete(&name)).await
+}
+
+// --- export ---------------------------------------------------------------------------
+
+/// Export the graph (no AI chat) as JSON, GraphML, CSV or a Markdown report. Returns the files written.
+#[tauri::command]
+pub async fn export_case(path: PathBuf, format: ExportFormat, snapshot: CaseSnapshot) -> AppResult<Vec<PathBuf>> {
+    blocking(move || crate::export::export(&path, format, &snapshot)).await
+}
+
+/// Save a PNG of the canvas (base64, optionally as a data: URL).
+#[tauri::command]
+pub async fn export_png(path: PathBuf, data: String) -> AppResult<()> {
+    blocking(move || crate::export::write_png(&path, &data)).await
 }
 
 #[derive(Clone, Serialize)]

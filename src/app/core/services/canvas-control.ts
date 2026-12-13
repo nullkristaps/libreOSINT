@@ -28,6 +28,9 @@ export class CanvasControl {
     effect(() => localStorage.setItem(AUTO_TIDY_KEY, this.autoTidy() ? 'on' : 'off'));
   }
 
+  /** Set by the canvas while it is mounted: the whole graph as a base64 PNG, or null when there is nothing to draw. */
+  pngProvider: (() => string | null) | null = null;
+
   send(cmd: CanvasCommand): void {
     this.subject.next(cmd);
   }

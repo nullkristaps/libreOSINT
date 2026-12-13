@@ -40,6 +40,15 @@ export class TransformService {
     return this.loaded;
   }
 
+  /** Re-read the manifests (after the user changed their transforms folder). */
+  async reload(): Promise<void> {
+    const info = await this.bridge.transformReload();
+    this.loaded = undefined;
+    await this.ensureLoaded();
+    for (const w of info.warnings) this.log.log('warn', 'transforms', w);
+    this.log.log('info', 'transforms', `Loaded ${info.builtin_count} built-in and ${info.user_count} of your own lookups`);
+  }
+
   forType(type: EntityType): TransformManifestEntry[] {
     return this.transforms().filter((t) => t.input_types.includes(type));
   }
